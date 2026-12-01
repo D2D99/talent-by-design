@@ -130,6 +130,54 @@ export const BenefitsRealizationDashboard: React.FC = () => {
         "Early operational evidence shown; realized financial savings not yet fully quantified.",
       programSponsor: pr.programSponsor || "Justin Yau",
       programManager: pr.programManager || "Seynabou Diack",
+      startDate: pr.startDate || "Apr 1, 2025",
+      endDate: pr.endDate || "Jan 31, 2028",
+      projectProgress: pr.projectProgress || "1 of 7",
+      newSitesInOperation: pr.newSitesInOperation || "5 of 9 in Project 1",
+      approxTeamsRemaining: pr.approxTeamsRemaining ?? 20,
+      budget:
+        Array.isArray(pr.budget) && pr.budget.length > 0
+          ? pr.budget.map((b: any) => ({
+              fundType: b.fundType || "",
+              baseline: b.baseline || "",
+              ytd: b.ytd || "",
+              etc: b.etc || "",
+              eac: b.eac || "",
+              variance: b.variance || "",
+            }))
+          : [
+              {
+                fundType: "Operating (FY27)",
+                baseline: "$9,352",
+                ytd: "$7,862",
+                etc: "$1,490",
+                eac: "$9,352",
+                variance: "0%",
+              },
+              {
+                fundType: "Capital (FY27)",
+                baseline: "$1,481,566",
+                ytd: "$604,571",
+                etc: "$763,194",
+                eac: "$1,367,765",
+                variance: "8%",
+              },
+              {
+                fundType: "TOTAL",
+                baseline: "$1,490,918",
+                ytd: "$612,433",
+                etc: "$764,684",
+                eac: "$1,377,117",
+                variance: "8%",
+              },
+            ],
+      scorecardScores: (doc?.scorecard || []).reduce(
+        (acc: Record<string, number>, d: any) => {
+          acc[d.driverId] = Number(d.score) || 0;
+          return acc;
+        },
+        {},
+      ),
     };
   };
 
@@ -146,21 +194,23 @@ export const BenefitsRealizationDashboard: React.FC = () => {
     if (!programSlideDraft) return;
     try {
       setSavingProgramSlide(true);
+      const { scorecardScores, ...rollupFields } = programSlideDraft;
       const res = await api.put("/benefits/program-rollup", {
         orgName: selectedOrg,
-        programRollup: programSlideDraft,
+        programRollup: rollupFields,
+        scorecardScores,
       });
       if (res.data?.success && res.data?.data) {
         setData(res.data.data);
         setIsEditingProgramSlide(false);
         toast.success(
-          "Program Executive Summary saved & synced to PowerPoint export!",
+          "Program Dashboard figures & slide content saved & synced to PPTX!",
         );
       }
     } catch (err: any) {
       toast.error(
         err?.response?.data?.message ||
-          "Failed to save Program Executive Summary",
+          "Failed to save Program Dashboard figures",
       );
     } finally {
       setSavingProgramSlide(false);
@@ -2252,7 +2302,15 @@ export const BenefitsRealizationDashboard: React.FC = () => {
           ========================================================================= */}
       {activeView === "BENEFITS_MAP" &&
         (() => {
-          const scorecardDrivers = data?.scorecard || [];
+          const liveDraftScores =
+            isEditingProgramSlide && programSlideDraft?.scorecardScores
+              ? programSlideDraft.scorecardScores
+              : null;
+          const scorecardDrivers = (data?.scorecard || []).map((d: any) =>
+            liveDraftScores && liveDraftScores[d.driverId] !== undefined
+              ? { ...d, score: Number(liveDraftScores[d.driverId]) || 0 }
+              : d,
+          );
           const computePriorityGroup = (
             prioName: string,
             defaultIds: string[],
@@ -2439,10 +2497,28 @@ export const BenefitsRealizationDashboard: React.FC = () => {
               ? programSlideDraft
               : buildProgramSlideDefaults(data);
 
-          const overallScoreNum = Number(data?.overallScore) || 3.9;
-          const overallPctNum = Math.round(
-            Number(data?.realizationPercentage) || 78,
-          );
+          const liveMeanScore =
+            scorecardDrivers.length > 0
+              ? Math.round(
+                  (scorecardDrivers.reduce(
+                    (acc: number, d: any) => acc + (Number(d.score) || 0),
+                    0,
+                  ) /
+                    scorecardDrivers.length) *
+                    10,
+                ) / 10
+              : Number(data?.overallScore) || 3.9;
+          const overallScoreNum = isEditingProgramSlide
+            ? liveMeanScore
+            : Number(data?.overallScore) || 3.9;
+          const overallPctNum = isEditingProgramSlide
+            ? Math.round((liveMeanScore / 5.0) * 100)
+            : Math.round(Number(data?.realizationPercentage) || 78);
+
+          const activeBudgetRows =
+            isEditingProgramSlide && Array.isArray(ps.budget)
+              ? ps.budget
+              : budgetRows;
 
           const priorityBrandMeta: Record<
             string,
@@ -2472,7 +2548,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
             "solar:square-academic-cap-bold-duotone",
           ];
 
-          const updateDraftField = (field: string, value: string) => {
+          const updateDraftField = (field: string, value: string | number) => {
             setProgramSlideDraft((prev: any) => ({
               ...(prev || buildProgramSlideDefaults(data)),
               [field]: value,
@@ -2489,6 +2565,33 @@ export const BenefitsRealizationDashboard: React.FC = () => {
               const nextEv = [...(base.earlyEvidence || [])];
               nextEv[idx] = { ...(nextEv[idx] || {}), [key]: value };
               return { ...base, earlyEvidence: nextEv };
+            });
+          };
+
+          const updateDraftScore = (driverId: string, value: string) => {
+            const parsed = Math.max(0, Math.min(5, Number(value) || 0));
+            setProgramSlideDraft((prev: any) => {
+              const base = prev || buildProgramSlideDefaults(data);
+              return {
+                ...base,
+                scorecardScores: {
+                  ...(base.scorecardScores || {}),
+                  [driverId]: parsed,
+                },
+              };
+            });
+          };
+
+          const updateDraftBudget = (
+            idx: number,
+            key: "fundType" | "baseline" | "ytd" | "etc" | "eac" | "variance",
+            value: string,
+          ) => {
+            setProgramSlideDraft((prev: any) => {
+              const base = prev || buildProgramSlideDefaults(data);
+              const nextBudget = [...(base.budget || [])];
+              nextBudget[idx] = { ...(nextBudget[idx] || {}), [key]: value };
+              return { ...base, budget: nextBudget };
             });
           };
 
@@ -2552,7 +2655,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                           title="Edit all text, KPIs, Early Evidence, and Opportunity content directly on this slide before exporting"
                         >
                           <Icon icon="solar:pen-new-square-bold" width={15} />
-                          <span>Edit Slide Content</span>
+                          <span>Edit Dashboard &amp; Figures</span>
                         </button>
                       )}
                     </>
@@ -3253,9 +3356,23 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                               {row.name}
                             </td>
                             <td className="p-3 text-center font-black text-[#F15A22] text-[13px]">
-                              {scaleMode === "PERCENT"
-                                ? `${Math.round((row.score / 5.0) * 100)}%`
-                                : row.score.toFixed(1)}
+                              {isEditingProgramSlide ? (
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={5}
+                                  step={0.1}
+                                  value={row.score}
+                                  onChange={(e) =>
+                                    updateDraftScore(row.id, e.target.value)
+                                  }
+                                  className="w-16 text-center font-black text-[#F15A22] bg-orange-50/70 border border-[#F15A22]/50 rounded px-1.5 py-0.5 focus:outline-none focus:ring-1 focus:ring-[#F15A22]"
+                                />
+                              ) : scaleMode === "PERCENT" ? (
+                                `${Math.round((row.score / 5.0) * 100)}%`
+                              ) : (
+                                row.score.toFixed(1)
+                              )}
                             </td>
                             <td className="p-3 text-center">
                               {getStatusBadge(row.status)}
@@ -3284,79 +3401,150 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                       LCP Program Benefits Dashboard — Portfolio &amp; Budget
                       Roll-Up
                     </h3>
-                    <p className="text-[11px] text-slate-500">
-                      Program Manager:{" "}
-                      <strong className="text-slate-700">
-                        {data?.programRollup?.programManager ||
-                          "Seynabou Diack"}
-                      </strong>{" "}
-                      • Program Sponsor:{" "}
-                      <strong className="text-slate-700">
-                        {data?.programRollup?.programSponsor || "Justin Yau"}
-                      </strong>{" "}
-                      • Timeline:{" "}
-                      <strong className="text-slate-700">
-                        {data?.programRollup?.startDate || "Apr 1, 2025"} –{" "}
-                        {data?.programRollup?.endDate || "Jan 31, 2028"}
-                      </strong>
+                    <p className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">
+                      <span>
+                        Program Manager:{" "}
+                        <strong className="text-slate-700">
+                          {ps.programManager}
+                        </strong>{" "}
+                        • Program Sponsor:{" "}
+                        <strong className="text-slate-700">
+                          {ps.programSponsor}
+                        </strong>{" "}
+                        • Timeline:
+                      </span>
+                      {isEditingProgramSlide ? (
+                        <span className="inline-flex items-center gap-1">
+                          <input
+                            type="text"
+                            value={ps.startDate}
+                            onChange={(e) =>
+                              updateDraftField("startDate", e.target.value)
+                            }
+                            className="w-24 text-[11px] font-bold text-slate-800 bg-orange-50/70 border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                          />
+                          <span>–</span>
+                          <input
+                            type="text"
+                            value={ps.endDate}
+                            onChange={(e) =>
+                              updateDraftField("endDate", e.target.value)
+                            }
+                            className="w-24 text-[11px] font-bold text-slate-800 bg-orange-50/70 border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                          />
+                        </span>
+                      ) : (
+                        <strong className="text-slate-700">
+                          {ps.startDate} – {ps.endDate}
+                        </strong>
+                      )}
                     </p>
                   </div>
                   <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-bold text-[11px]">
-                    Reporting Date:{" "}
-                    {data?.programRollup?.reportingDate || "November 27, 2026"}
+                    Reporting Date: {ps.reportingDate}
                   </span>
                 </div>
 
                 {/* Rollout Counters */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="p-3 rounded-[10px] bg-orange-50/60 border border-orange-200/80 flex items-center justify-between">
-                    <div>
+                  <div className="p-3 rounded-[10px] bg-orange-50/60 border border-orange-200/80 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
                       <div className="text-[10.5px] font-bold text-slate-500 uppercase">
                         Active Project Wave
                       </div>
-                      <div className="text-base font-black text-[#F15A22] mt-0.5">
-                        Project{" "}
-                        {data?.programRollup?.projectProgress || "1 of 7"}
-                      </div>
+                      {isEditingProgramSlide ? (
+                        <div className="flex items-center gap-1 mt-1">
+                          <span className="text-xs font-bold text-slate-600">
+                            Project
+                          </span>
+                          <input
+                            type="text"
+                            value={ps.projectProgress}
+                            onChange={(e) =>
+                              updateDraftField("projectProgress", e.target.value)
+                            }
+                            className="w-24 text-sm font-black text-[#F15A22] bg-white border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                          />
+                        </div>
+                      ) : (
+                        <div className="text-base font-black text-[#F15A22] mt-0.5">
+                          Project {ps.projectProgress}
+                        </div>
+                      )}
                     </div>
                     <Icon
                       icon="solar:folder-check-bold-duotone"
                       width={26}
-                      className="text-[#F15A22]"
+                      className="text-[#F15A22] shrink-0"
                     />
                   </div>
 
-                  <div className="p-3 rounded-[10px] bg-emerald-50/60 border border-emerald-200/80 flex items-center justify-between">
-                    <div>
+                  <div className="p-3 rounded-[10px] bg-emerald-50/60 border border-emerald-200/80 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
                       <div className="text-[10.5px] font-bold text-slate-500 uppercase">
                         New Sites in Operation
                       </div>
-                      <div className="text-base font-black text-[#1E824C] mt-0.5">
-                        {data?.programRollup?.newSitesInOperation ||
-                          "5 of 9 in Project 1"}
-                      </div>
+                      {isEditingProgramSlide ? (
+                        <input
+                          type="text"
+                          value={ps.newSitesInOperation}
+                          onChange={(e) =>
+                            updateDraftField(
+                              "newSitesInOperation",
+                              e.target.value,
+                            )
+                          }
+                          className="w-full mt-1 text-sm font-black text-[#1E824C] bg-white border border-emerald-300 rounded px-1.5 py-0.5 focus:outline-none"
+                        />
+                      ) : (
+                        <div className="text-base font-black text-[#1E824C] mt-0.5">
+                          {ps.newSitesInOperation}
+                        </div>
+                      )}
                     </div>
                     <Icon
                       icon="solar:check-circle-bold-duotone"
                       width={26}
-                      className="text-[#1E824C]"
+                      className="text-[#1E824C] shrink-0"
                     />
                   </div>
 
-                  <div className="p-3 rounded-[10px] bg-slate-50 border border-slate-200 flex items-center justify-between">
-                    <div>
+                  <div className="p-3 rounded-[10px] bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex-1">
                       <div className="text-[10.5px] font-bold text-slate-500 uppercase">
                         Teams Remaining in Program
                       </div>
-                      <div className="text-base font-black text-slate-800 mt-0.5">
-                        Approx.{" "}
-                        {data?.programRollup?.approxTeamsRemaining ?? 20} Teams
-                      </div>
+                      {isEditingProgramSlide ? (
+                        <div className="flex items-center gap-1 mt-1">
+                          <span className="text-xs font-bold text-slate-600">
+                            Approx.
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={ps.approxTeamsRemaining}
+                            onChange={(e) =>
+                              updateDraftField(
+                                "approxTeamsRemaining",
+                                Number(e.target.value) || 0,
+                              )
+                            }
+                            className="w-16 text-sm font-black text-slate-900 bg-white border border-slate-300 rounded px-1.5 py-0.5 focus:outline-none"
+                          />
+                          <span className="text-xs font-bold text-slate-600">
+                            Teams
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="text-base font-black text-slate-800 mt-0.5">
+                          Approx. {ps.approxTeamsRemaining} Teams
+                        </div>
+                      )}
                     </div>
                     <Icon
                       icon="solar:users-group-rounded-bold-duotone"
                       width={26}
-                      className="text-slate-600"
+                      className="text-slate-600 shrink-0"
                     />
                   </div>
                 </div>
@@ -3379,7 +3567,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 text-slate-700 font-medium">
-                      {budgetRows.map((b: any, i: number) => {
+                      {activeBudgetRows.map((b: any, i: number) => {
                         const isTotal = b.fundType === "TOTAL";
                         return (
                           <tr
@@ -3390,15 +3578,65 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                                 : "bg-white"
                             }
                           >
-                            <td className="p-2.5 font-bold">{b.fundType}</td>
-                            <td className="p-2.5 text-right">{b.baseline}</td>
-                            <td className="p-2.5 text-right">{b.ytd}</td>
-                            <td className="p-2.5 text-right">{b.etc}</td>
-                            <td className="p-2.5 text-right">{b.eac}</td>
+                            <td className="p-2.5 font-bold">
+                              {isEditingProgramSlide ? (
+                                <input
+                                  type="text"
+                                  value={b.fundType}
+                                  onChange={(e) =>
+                                    updateDraftBudget(
+                                      i,
+                                      "fundType",
+                                      e.target.value,
+                                    )
+                                  }
+                                  className="w-36 font-bold text-slate-900 bg-white border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                                />
+                              ) : (
+                                b.fundType
+                              )}
+                            </td>
+                            {(
+                              ["baseline", "ytd", "etc", "eac"] as const
+                            ).map((colKey) => (
+                              <td key={colKey} className="p-2.5 text-right">
+                                {isEditingProgramSlide ? (
+                                  <input
+                                    type="text"
+                                    value={b[colKey]}
+                                    onChange={(e) =>
+                                      updateDraftBudget(
+                                        i,
+                                        colKey,
+                                        e.target.value,
+                                      )
+                                    }
+                                    className="w-24 text-right font-semibold text-slate-900 bg-white border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                                  />
+                                ) : (
+                                  b[colKey]
+                                )}
+                              </td>
+                            ))}
                             <td className="p-2.5 text-center">
-                              <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#1E824C] font-bold text-[10.5px] border border-emerald-200">
-                                {b.variance}
-                              </span>
+                              {isEditingProgramSlide ? (
+                                <input
+                                  type="text"
+                                  value={b.variance}
+                                  onChange={(e) =>
+                                    updateDraftBudget(
+                                      i,
+                                      "variance",
+                                      e.target.value,
+                                    )
+                                  }
+                                  className="w-16 text-center font-bold text-[#1E824C] bg-white border border-emerald-300 rounded px-1.5 py-0.5 focus:outline-none"
+                                />
+                              ) : (
+                                <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#1E824C] font-bold text-[10.5px] border border-emerald-200">
+                                  {b.variance}
+                                </span>
+                              )}
                             </td>
                           </tr>
                         );
