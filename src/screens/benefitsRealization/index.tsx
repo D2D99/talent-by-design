@@ -60,6 +60,113 @@ export const BenefitsRealizationDashboard: React.FC = () => {
   // Compact Actions & Exports Dropdown for <=1280px viewports
   const [isToolbarMenuOpen, setIsToolbarMenuOpen] = useState(false);
 
+  // Editable Program Executive Summary Slide (Progress to Full Realization)
+  const [isEditingProgramSlide, setIsEditingProgramSlide] = useState(false);
+  const [programSlideDraft, setProgramSlideDraft] = useState<any>(null);
+  const [savingProgramSlide, setSavingProgramSlide] = useState(false);
+
+  const buildProgramSlideDefaults = (doc: any) => {
+    const pr = doc?.programRollup || {};
+    return {
+      programTitle:
+        pr.programTitle || "Langara Collaboration Platform (LCP) Program",
+      programSubtitle:
+        pr.programSubtitle ||
+        "Turning technology investment into organizational value",
+      summaryLabel: pr.summaryLabel || "Executive Benefits Summary",
+      reportingDate: pr.reportingDate || "November 27, 2026",
+      executiveNarrative:
+        pr.executiveNarrative ||
+        "The LCP Program is beginning to translate digital investment into measurable organizational value through improved collaboration, stronger information management, better technology utilization, and operational efficiencies across new department sites.",
+      investmentLabel: pr.investmentLabel || "Investment to date",
+      investmentValue: pr.investmentValue || "$612,433",
+      investmentSubtext:
+        pr.investmentSubtext ||
+        "FY27 actual spend against $1.49M baseline budget",
+      deliveryLabel: pr.deliveryLabel || "Delivery progress",
+      deliveryValue: pr.deliveryValue || "5 of 9",
+      deliverySubtext:
+        pr.deliverySubtext || "New sites in operation | Project 1 of 7",
+      forecastLabel: pr.forecastLabel || "Forecast position",
+      forecastValue: pr.forecastValue || "8%",
+      forecastSubtext:
+        pr.forecastSubtext || "Favorable variance to FY27 baseline budget",
+      realizationSectionTitle:
+        pr.realizationSectionTitle ||
+        "LCP Program – Progress to Full Realization",
+      earlyEvidenceTitle:
+        pr.earlyEvidenceTitle || "Early Evidence of Organizational Value",
+      earlyEvidence:
+        Array.isArray(pr.earlyEvidence) && pr.earlyEvidence.length >= 4
+          ? pr.earlyEvidence.slice(0, 4).map((e: any) => ({
+              title: e?.title || "",
+              description: e?.description || "",
+            }))
+          : [
+              {
+                title: "Folders reduced 541 to 44 (-91.9%)",
+                description: "to simplify navigation and information access",
+              },
+              {
+                title: "Duplicate files reduced by 58.1%",
+                description: "to strengthen a single source of truth",
+              },
+              {
+                title: "Storage reduced by 15.1%",
+                description: "for more efficient use of digital resources",
+              },
+              {
+                title: "100% staff training completion",
+                description:
+                  "in the PRM pilot, indicating strong early adoption readiness",
+              },
+            ],
+      nextOpportunityTitle: pr.nextOpportunityTitle || "Next Value Opportunity",
+      nextOpportunityText:
+        pr.nextOpportunityText ||
+        "Scale adoption across remaining departments, strengthen information governance, and validate productivity and financial benefits as the program matures.",
+      footerNote:
+        pr.footerNote ||
+        "Early operational evidence shown; realized financial savings not yet fully quantified.",
+      programSponsor: pr.programSponsor || "Justin Yau",
+      programManager: pr.programManager || "Seynabou Diack",
+    };
+  };
+
+  const handleToggleProgramSlideEdit = () => {
+    if (!isEditingProgramSlide) {
+      setProgramSlideDraft(buildProgramSlideDefaults(data));
+      setIsEditingProgramSlide(true);
+    } else {
+      setIsEditingProgramSlide(false);
+    }
+  };
+
+  const handleSaveProgramSlide = async () => {
+    if (!programSlideDraft) return;
+    try {
+      setSavingProgramSlide(true);
+      const res = await api.put("/benefits/program-rollup", {
+        orgName: selectedOrg,
+        programRollup: programSlideDraft,
+      });
+      if (res.data?.success && res.data?.data) {
+        setData(res.data.data);
+        setIsEditingProgramSlide(false);
+        toast.success(
+          "Program Executive Summary saved & synced to PowerPoint export!",
+        );
+      }
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.message ||
+          "Failed to save Program Executive Summary",
+      );
+    } finally {
+      setSavingProgramSlide(false);
+    }
+  };
+
   const userRole = (user?.role || "").toLowerCase();
   const isSuperAdmin = userRole === "superadmin";
   const isAuthorizedAdmin = isSuperAdmin || userRole === "admin";
@@ -1271,7 +1378,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                       />
                     </div>
                     <div
-                      className="text-[10px] sm:text-[10.5px] 2xl:text-[11.5px] font-bold text-slate-700 truncate"
+                      className="text-[10px] sm:text-[10.5px] 2xl:text-[11.5px] font-bold text-slate-700 leading-tight"
                       title="Folder Count"
                     >
                       Folder Count
@@ -1288,11 +1395,11 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                     <div className="text-[9px] sm:text-[9.5px] 2xl:text-[11px] font-bold text-slate-500 whitespace-nowrap">
                       ({data?.outcomes?.folderCount?.percentChange || -91.9}%)
                     </div>
-                    <div className="text-[8.5px] sm:text-[9px] 2xl:text-[10px] text-slate-400 whitespace-nowrap truncate">
+                    <div className="text-[8.5px] sm:text-[9px] 2xl:text-[10px] text-slate-400 leading-tight">
                       Max depth: 8 ➔ 2
                     </div>
                     <div className="pt-2 sm:pt-3 flex justify-center">
-                      <span className="inline-flex items-center justify-center px-1 py-0.5 rounded text-[8px] sm:text-[8.5px] 2xl:text-[9.5px] font-extrabold bg-[#E8F8EE] text-[#1E824C] whitespace-nowrap truncate max-w-full">
+                      <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[8.5px] 2xl:text-[9.5px] font-extrabold bg-[#E8F8EE] text-[#1E824C] leading-tight text-center">
                         ↑ Simpler structure
                       </span>
                     </div>
@@ -1308,7 +1415,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                       />
                     </div>
                     <div
-                      className="text-[10px] sm:text-[10.5px] 2xl:text-[11.5px] font-bold text-slate-700 truncate"
+                      className="text-[10px] sm:text-[10.5px] 2xl:text-[11.5px] font-bold text-slate-700 leading-tight"
                       title="Duplicate Files"
                     >
                       Duplicate Files
@@ -1329,7 +1436,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                       %)
                     </div>
                     <div className="pt-5 sm:pt-6 flex justify-center">
-                      <span className="inline-flex items-center justify-center px-1 py-0.5 rounded text-[8px] sm:text-[8.5px] 2xl:text-[9.5px] font-extrabold bg-[#E8F8EE] text-[#1E824C] whitespace-nowrap truncate max-w-full">
+                      <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[8.5px] 2xl:text-[9.5px] font-extrabold bg-[#E8F8EE] text-[#1E824C] leading-tight text-center">
                         ↑ Less redundancy
                       </span>
                     </div>
@@ -1345,7 +1452,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                       />
                     </div>
                     <div
-                      className="text-[10px] sm:text-[10.5px] 2xl:text-[11.5px] font-bold text-slate-700 truncate"
+                      className="text-[10px] sm:text-[10.5px] 2xl:text-[11.5px] font-bold text-slate-700 leading-tight"
                       title="Generic Names"
                     >
                       Generic Names
@@ -1363,7 +1470,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                       ({data?.outcomes?.genericNames?.percentChange || -88.2}%)
                     </div>
                     <div className="pt-5 sm:pt-6 flex justify-center">
-                      <span className="inline-flex items-center justify-center px-1 py-0.5 rounded text-[8px] sm:text-[8.5px] 2xl:text-[9.5px] font-extrabold bg-[#E8F8EE] text-[#1E824C] whitespace-nowrap truncate max-w-full">
+                      <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[8.5px] 2xl:text-[9.5px] font-extrabold bg-[#E8F8EE] text-[#1E824C] leading-tight text-center">
                         ↑ Better findability
                       </span>
                     </div>
@@ -2327,9 +2434,67 @@ export const BenefitsRealizationDashboard: React.FC = () => {
             },
           ];
 
+          const ps =
+            isEditingProgramSlide && programSlideDraft
+              ? programSlideDraft
+              : buildProgramSlideDefaults(data);
+
+          const overallScoreNum = Number(data?.overallScore) || 3.9;
+          const overallPctNum = Math.round(
+            Number(data?.realizationPercentage) || 78,
+          );
+
+          const priorityBrandMeta: Record<
+            string,
+            { headerBg: string; ringColor: string; icon: string }
+          > = {
+            "Human Capacity": {
+              headerBg: "bg-[#F15A22]",
+              ringColor: "#F15A22",
+              icon: "solar:users-group-rounded-bold-duotone",
+            },
+            "Technology Utilization": {
+              headerBg: "bg-[#F29705]",
+              ringColor: "#F29705",
+              icon: "solar:laptop-bold-duotone",
+            },
+            "Campus Development": {
+              headerBg: "bg-[#6D6E70]",
+              ringColor: "#6D6E70",
+              icon: "solar:buildings-2-bold-duotone",
+            },
+          };
+
+          const evidenceIcons = [
+            "solar:folder-with-files-bold-duotone",
+            "solar:documents-bold-duotone",
+            "solar:database-bold-duotone",
+            "solar:square-academic-cap-bold-duotone",
+          ];
+
+          const updateDraftField = (field: string, value: string) => {
+            setProgramSlideDraft((prev: any) => ({
+              ...(prev || buildProgramSlideDefaults(data)),
+              [field]: value,
+            }));
+          };
+
+          const updateDraftEvidence = (
+            idx: number,
+            key: "title" | "description",
+            value: string,
+          ) => {
+            setProgramSlideDraft((prev: any) => {
+              const base = prev || buildProgramSlideDefaults(data);
+              const nextEv = [...(base.earlyEvidence || [])];
+              nextEv[idx] = { ...(nextEv[idx] || {}), [key]: value };
+              return { ...base, earlyEvidence: nextEv };
+            });
+          };
+
           return (
-            <div className="bg-white rounded-[16px] border border-slate-200 shadow-sm p-4 sm:p-6 space-y-5">
-              {/* Top Header */}
+            <div className="bg-white rounded-[16px] border border-slate-200 shadow-sm p-4 sm:p-6 space-y-6">
+              {/* Top Action Bar */}
               <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-3.5 border-b border-slate-200 gap-3">
                 <div>
                   <h2 className="text-base sm:text-lg md:text-xl font-black text-[#000000] tracking-tight flex items-center gap-2">
@@ -2338,21 +2503,65 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                       width={22}
                       className="text-[#F15A22]"
                     />
-                    Benefits Map — Revised Strategic Alignment &amp; Program
-                    Roll-Up
+                    Program Executive Benefits Summary &amp; Benefits Map
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Updated to ensure Campus Development is represented based on
-                    Langara strategic priority definitions (Primary alignment
-                    avoids double-counting)
+                    Executive storytelling view — edit narrative, KPIs, and
+                    evidence directly below before exporting to PowerPoint
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {isAuthorizedAdmin && (
+                    <>
+                      {isEditingProgramSlide ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleSaveProgramSlide}
+                            disabled={savingProgramSlide}
+                            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#F15A22] hover:bg-[#d94d1a] text-white text-xs font-bold rounded-[8px] transition cursor-pointer disabled:opacity-60 shadow-xs whitespace-nowrap"
+                          >
+                            <Icon
+                              icon={
+                                savingProgramSlide
+                                  ? "eos-icons:loading"
+                                  : "solar:diskette-bold"
+                              }
+                              width={15}
+                            />
+                            <span>
+                              {savingProgramSlide
+                                ? "Saving..."
+                                : "Save & Sync to PPTX"}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsEditingProgramSlide(false)}
+                            disabled={savingProgramSlide}
+                            className="flex items-center gap-1 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-[8px] transition cursor-pointer whitespace-nowrap"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleToggleProgramSlideEdit}
+                          className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-50 hover:bg-orange-100 text-[#F15A22] border border-orange-200 text-xs font-bold rounded-[8px] transition cursor-pointer whitespace-nowrap"
+                          title="Edit all text, KPIs, Early Evidence, and Opportunity content directly on this slide before exporting"
+                        >
+                          <Icon icon="solar:pen-new-square-bold" width={15} />
+                          <span>Edit Slide Content</span>
+                        </button>
+                      )}
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={handleExportProgramPptx}
                     disabled={exportingProgPptx}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-[8px] transition cursor-pointer disabled:opacity-60 shadow-2xs"
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-[8px] transition cursor-pointer disabled:opacity-60 shadow-2xs whitespace-nowrap"
                     title="Download Dynamic 2-Slide Program Benefits Roll-Up Presentation (.pptx)"
                   >
                     <Icon
@@ -2373,59 +2582,374 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                 </div>
               </div>
 
-              {/* 1. THREE STRATEGIC PRIORITY DIAL CARDS */}
-              <div>
-                <div className="flex items-center justify-between mb-2.5">
-                  <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 tracking-tight flex items-center gap-1.5">
+              {isEditingProgramSlide && (
+                <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-[10px] bg-orange-50 border border-[#F15A22]/40 text-xs text-[#000000]">
+                  <span className="flex items-center gap-2 font-semibold">
                     <Icon
-                      icon="solar:chart-bold-duotone"
-                      width={17}
-                      className="text-[#F15A22]"
+                      icon="solar:pen-bold-duotone"
+                      width={16}
+                      className="text-[#F15A22] shrink-0"
                     />
-                    Strategic Priority Roll-Up Dials (Primary Alignment)
-                  </h3>
-                  <span className="text-[11px] font-semibold text-slate-500">
-                    Total Program Points: 35.3 / 45.0 • Mean:{" "}
-                    {scaleMode === "PERCENT"
-                      ? `${data?.realizationPercentage || 78}%`
-                      : `${data?.overallScore || 3.9} / 5.0`}
+                    Inline Slide Editor active — update any highlighted field
+                    below, then click{" "}
+                    <strong className="text-[#F15A22]">
+                      Save &amp; Sync to PPTX
+                    </strong>
+                    . Donut rings update automatically from live B1–B9 scores.
                   </span>
                 </div>
+              )}
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {priorityGroups.map((pg) => (
-                    <div
-                      key={pg.priority}
-                      className="bg-slate-50/70 rounded-[14px] border border-slate-200/90 p-4 flex items-center justify-between gap-3.5 shadow-2xs"
+              {/* ===============================================================
+                  1. REDESIGNED EXECUTIVE PROGRAM BENEFITS CANVAS (LANGARA BRANDED)
+                  =============================================================== */}
+              <div className="relative overflow-hidden rounded-[16px] border border-slate-200 bg-white shadow-md p-4 sm:p-6 space-y-4">
+                {/* Top-Right Langara Diagonal Geometric Accent */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none hidden sm:flex absolute top-0 right-0 h-20 w-44 overflow-hidden justify-end"
+                >
+                  <div className="w-8 h-28 bg-[#FBE0B5] -skew-x-[24deg] -mt-2 mr-1" />
+                  <div className="w-10 h-28 bg-[#F29705] -skew-x-[24deg] -mt-2 mr-1" />
+                  <div className="w-14 h-28 bg-[#F15A22] -skew-x-[24deg] -mt-2 -mr-4" />
+                </div>
+
+                {/* A. EXECUTIVE HEADER */}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 pr-0 sm:pr-36">
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span
+                      className="text-2xl sm:text-3xl font-black tracking-tight text-[#F15A22]"
+                      style={{ fontFamily: "Cambria, Georgia, serif" }}
                     >
-                      <div className="space-y-1.5 min-w-0 flex-1">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${pg.badgeBg}`}
-                        >
-                          <Icon icon={pg.icon} width={13} />
-                          {pg.count} Benefits ({pg.driverIds.join(", ")})
-                        </span>
-                        <h4 className="text-sm sm:text-base font-black text-slate-900 leading-snug">
-                          {pg.priority}
-                        </h4>
-                        <div className="text-[11px] font-semibold text-slate-600">
-                          Roll-Up Total:{" "}
-                          <strong className="text-slate-900">
-                            {pg.total.toFixed(1)}
-                          </strong>{" "}
-                          / {pg.max.toFixed(1)} pts
-                        </div>
-                        <div className="text-[10.5px] text-slate-500">
-                          Average Score:{" "}
-                          <strong className="text-[#F15A22]">
-                            {pg.avg.toFixed(1)} / 5.0
-                          </strong>{" "}
-                          ({pg.pct}%)
+                      Langara.
+                    </span>
+                    <span className="hidden sm:block w-[2px] h-11 bg-[#F15A22]/70 rounded-full" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    {isEditingProgramSlide ? (
+                      <div className="space-y-1.5">
+                        <input
+                          type="text"
+                          value={ps.programTitle}
+                          onChange={(e) =>
+                            updateDraftField("programTitle", e.target.value)
+                          }
+                          className="w-full text-base sm:text-lg font-black text-black bg-orange-50/60 border border-[#F15A22]/40 rounded px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-[#F15A22]"
+                          style={{ fontFamily: "Cambria, Georgia, serif" }}
+                        />
+                        <input
+                          type="text"
+                          value={ps.programSubtitle}
+                          onChange={(e) =>
+                            updateDraftField("programSubtitle", e.target.value)
+                          }
+                          className="w-full text-xs sm:text-sm font-bold text-slate-800 bg-orange-50/60 border border-[#F15A22]/40 rounded px-2 py-0.5 focus:outline-none focus:ring-1 focus:ring-[#F15A22]"
+                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="text"
+                            value={ps.summaryLabel}
+                            onChange={(e) =>
+                              updateDraftField("summaryLabel", e.target.value)
+                            }
+                            className="text-[11px] font-semibold text-slate-600 bg-orange-50/60 border border-[#F15A22]/40 rounded px-2 py-0.5 w-48 focus:outline-none focus:ring-1 focus:ring-[#F15A22]"
+                          />
+                          <span className="text-[11px] text-slate-400">
+                            | Reporting date:
+                          </span>
+                          <input
+                            type="text"
+                            value={ps.reportingDate}
+                            onChange={(e) =>
+                              updateDraftField("reportingDate", e.target.value)
+                            }
+                            className="text-[11px] font-semibold text-slate-600 bg-orange-50/60 border border-[#F15A22]/40 rounded px-2 py-0.5 w-40 focus:outline-none focus:ring-1 focus:ring-[#F15A22]"
+                          />
                         </div>
                       </div>
+                    ) : (
+                      <>
+                        <h3
+                          className="text-lg sm:text-xl md:text-2xl font-black text-[#000000] leading-tight"
+                          style={{ fontFamily: "Cambria, Georgia, serif" }}
+                        >
+                          {ps.programTitle}
+                        </h3>
+                        <p className="text-xs sm:text-sm font-bold text-slate-800">
+                          {ps.programSubtitle}
+                        </p>
+                        <p className="text-[11px] font-medium text-[#6D6E70]">
+                          {ps.summaryLabel} &nbsp;|&nbsp; Reporting date:{" "}
+                          {ps.reportingDate}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                </div>
 
-                      {/* Circular Dial Gauge */}
-                      <div className="relative w-[84px] h-[84px] shrink-0 flex items-center justify-center">
+                {/* B. EXECUTIVE NARRATIVE CALLOUT BANNER */}
+                <div className="flex items-stretch rounded-[12px] border border-[#FBE0B5] bg-[#FFF7ED] overflow-hidden shadow-2xs">
+                  <div className="w-14 sm:w-16 shrink-0 bg-[#F15A22] flex items-center justify-center text-white">
+                    <Icon icon="solar:target-bold-duotone" width={28} />
+                  </div>
+                  <div className="p-3 sm:px-4 sm:py-3 flex-1 flex items-center">
+                    {isEditingProgramSlide ? (
+                      <textarea
+                        rows={2}
+                        value={ps.executiveNarrative}
+                        onChange={(e) =>
+                          updateDraftField("executiveNarrative", e.target.value)
+                        }
+                        className="w-full text-xs sm:text-[13px] font-bold text-slate-900 bg-white border border-[#F15A22]/40 rounded px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-[#F15A22]"
+                      />
+                    ) : (
+                      <p className="text-xs sm:text-[13.5px] font-bold text-slate-900 leading-snug">
+                        {ps.executiveNarrative}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* C. THREE KPI SUMMARY CARDS */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                  {[
+                    {
+                      labelKey: "investmentLabel",
+                      valKey: "investmentValue",
+                      subKey: "investmentSubtext",
+                      icon: "solar:dollar-minimalistic-bold-duotone",
+                      accent: "text-[#F15A22]",
+                      bg: "bg-[#FFF7ED] border-[#FBE0B5]",
+                    },
+                    {
+                      labelKey: "deliveryLabel",
+                      valKey: "deliveryValue",
+                      subKey: "deliverySubtext",
+                      icon: "solar:laptop-minimalistic-bold-duotone",
+                      accent: "text-[#F29705]",
+                      bg: "bg-[#FFF7ED] border-[#FBE0B5]",
+                    },
+                    {
+                      labelKey: "forecastLabel",
+                      valKey: "forecastValue",
+                      subKey: "forecastSubtext",
+                      icon: "solar:graph-up-bold-duotone",
+                      accent: "text-[#F15A22]",
+                      bg: "bg-[#FFF7ED] border-[#FBE0B5]",
+                    },
+                  ].map((kpi) => (
+                    <div
+                      key={kpi.valKey}
+                      className="rounded-[12px] border border-slate-200 bg-white p-3.5 flex items-center gap-3.5 shadow-2xs"
+                    >
+                      <div
+                        className={`w-12 h-12 rounded-[10px] border ${kpi.bg} flex items-center justify-center shrink-0`}
+                      >
+                        <Icon
+                          icon={kpi.icon}
+                          width={26}
+                          className={kpi.accent}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        {isEditingProgramSlide ? (
+                          <div className="space-y-1">
+                            <input
+                              type="text"
+                              value={ps[kpi.labelKey]}
+                              onChange={(e) =>
+                                updateDraftField(kpi.labelKey, e.target.value)
+                              }
+                              className="w-full text-[11px] font-bold text-[#6D6E70] bg-orange-50/60 border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={ps[kpi.valKey]}
+                              onChange={(e) =>
+                                updateDraftField(kpi.valKey, e.target.value)
+                              }
+                              className="w-full text-lg font-black text-black bg-orange-50/60 border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                              style={{ fontFamily: "Cambria, Georgia, serif" }}
+                            />
+                            <input
+                              type="text"
+                              value={ps[kpi.subKey]}
+                              onChange={(e) =>
+                                updateDraftField(kpi.subKey, e.target.value)
+                              }
+                              className="w-full text-[10.5px] text-[#6D6E70] bg-orange-50/60 border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                            />
+                          </div>
+                        ) : (
+                          <>
+                            <div className="text-[11px] font-bold text-[#6D6E70]">
+                              {ps[kpi.labelKey]}
+                            </div>
+                            <div
+                              className="text-xl sm:text-2xl font-black text-[#000000] leading-tight"
+                              style={{ fontFamily: "Cambria, Georgia, serif" }}
+                            >
+                              {ps[kpi.valKey]}
+                            </div>
+                            <div className="text-[10.5px] text-[#6D6E70] leading-snug mt-0.5">
+                              {ps[kpi.subKey]}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* D. SECTION DIVIDER BANNER: PROGRESS TO FULL REALIZATION */}
+                <div className="rounded-[8px] bg-gradient-to-r from-[#FFF7ED] via-[#FBE0B5]/40 to-[#FFF7ED] border-b-2 border-[#F15A22] px-3.5 py-2 flex flex-wrap items-center gap-2">
+                  <span
+                    className="text-sm sm:text-base font-black text-[#F15A22]"
+                    style={{ fontFamily: "Cambria, Georgia, serif" }}
+                  >
+                    Langara College
+                  </span>
+                  <span className="text-slate-400 font-light">|</span>
+                  {isEditingProgramSlide ? (
+                    <input
+                      type="text"
+                      value={ps.realizationSectionTitle}
+                      onChange={(e) =>
+                        updateDraftField(
+                          "realizationSectionTitle",
+                          e.target.value,
+                        )
+                      }
+                      className="flex-1 min-w-[220px] text-sm sm:text-base font-black text-black bg-white border border-[#F15A22]/40 rounded px-2 py-0.5 focus:outline-none"
+                      style={{ fontFamily: "Cambria, Georgia, serif" }}
+                    />
+                  ) : (
+                    <span
+                      className="text-sm sm:text-base font-black text-[#000000]"
+                      style={{ fontFamily: "Cambria, Georgia, serif" }}
+                    >
+                      {ps.realizationSectionTitle}
+                    </span>
+                  )}
+                </div>
+
+                {/* E. FOUR PROGRESS-TO-FULL-REALIZATION DONUT CARDS (LIVE FROM B1-B9) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-3.5">
+                  {priorityGroups.map((pg) => {
+                    const meta = priorityBrandMeta[pg.priority] || {
+                      headerBg: "bg-[#F15A22]",
+                      ringColor: "#F15A22",
+                      icon: "solar:chart-bold-duotone",
+                    };
+                    const groupDrivers = mapRows.filter(
+                      (r) => r.priority === pg.priority,
+                    );
+                    return (
+                      <div
+                        key={pg.priority}
+                        className="rounded-[12px] border border-slate-200 bg-white overflow-hidden shadow-2xs flex flex-col"
+                      >
+                        {/* Colored Card Header */}
+                        <div
+                          className={`${meta.headerBg} text-white px-3 py-2 flex items-center justify-between gap-2`}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Icon
+                              icon={meta.icon}
+                              width={16}
+                              className="shrink-0"
+                            />
+                            <span
+                              className="text-xs font-black leading-tight"
+                              style={{ fontFamily: "Cambria, Georgia, serif" }}
+                            >
+                              {pg.priority}
+                            </span>
+                          </div>
+                          <span className="text-[9.5px] font-bold leading-tight text-right shrink-0 opacity-95">
+                            {pg.pct}% Progress to
+                            <br />
+                            Full Realization
+                          </span>
+                        </div>
+
+                        {/* Donut + Drivers List */}
+                        <div className="p-3 flex items-center gap-2.5 flex-1">
+                          <div className="relative w-[84px] h-[84px] shrink-0 flex items-center justify-center">
+                            <svg
+                              viewBox="0 0 100 100"
+                              className="w-full h-full rotate-[-90deg]"
+                            >
+                              <circle
+                                cx="50"
+                                cy="50"
+                                r="38"
+                                stroke="#E5E7EB"
+                                strokeWidth="11"
+                                fill="transparent"
+                              />
+                              <circle
+                                cx="50"
+                                cy="50"
+                                r="38"
+                                stroke={meta.ringColor}
+                                strokeWidth="11"
+                                strokeDasharray="238.76"
+                                strokeDashoffset={
+                                  238.76 - (238.76 * pg.pct) / 100
+                                }
+                                strokeLinecap="round"
+                                fill="transparent"
+                                className="transition-all duration-700 ease-out"
+                              />
+                            </svg>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                              <span
+                                className="text-lg font-black text-black leading-none"
+                                style={{
+                                  fontFamily: "Cambria, Georgia, serif",
+                                }}
+                              >
+                                {pg.avg.toFixed(1)}
+                              </span>
+                              <span className="text-[9px] font-semibold text-[#6D6E70] mt-0.5">
+                                out of 5
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex-1 min-w-0 rounded-[8px] bg-slate-50 border border-slate-100 p-2 space-y-1">
+                            {groupDrivers.map((gd) => (
+                              <div
+                                key={gd.id}
+                                className="text-[10px] leading-snug text-slate-700 flex items-start gap-1"
+                              >
+                                <span className="font-black text-[#F15A22] shrink-0">
+                                  {gd.id}
+                                </span>
+                                <span className="line-clamp-2 font-medium">
+                                  {gd.name}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* 4th Card: Overall LCP Benefits Health */}
+                  <div className="rounded-[12px] border border-slate-200 bg-white overflow-hidden shadow-2xs flex flex-col">
+                    <div className="bg-[#1F2937] text-white px-3 py-2 flex items-center justify-center">
+                      <span
+                        className="text-xs font-black tracking-tight"
+                        style={{ fontFamily: "Cambria, Georgia, serif" }}
+                      >
+                        Overall LCP Benefits Health
+                      </span>
+                    </div>
+                    <div className="p-3 flex items-center justify-between gap-2.5 flex-1">
+                      <div className="relative w-[88px] h-[88px] shrink-0 flex items-center justify-center">
                         <svg
                           viewBox="0 0 100 100"
                           className="w-full h-full rotate-[-90deg]"
@@ -2434,36 +2958,239 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                             cx="50"
                             cy="50"
                             r="38"
-                            stroke="#E2E8F0"
-                            strokeWidth="10"
+                            stroke="#E5E7EB"
+                            strokeWidth="11"
                             fill="transparent"
                           />
                           <circle
                             cx="50"
                             cy="50"
                             r="38"
-                            stroke={pg.color}
-                            strokeWidth="10"
+                            stroke="#F15A22"
+                            strokeWidth="11"
                             strokeDasharray="238.76"
-                            strokeDashoffset={238.76 - (238.76 * pg.pct) / 100}
+                            strokeDashoffset={
+                              238.76 - (238.76 * overallPctNum) / 100
+                            }
                             strokeLinecap="round"
                             fill="transparent"
                             className="transition-all duration-700 ease-out"
                           />
                         </svg>
                         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                          <span className="text-sm font-black text-slate-900 leading-none">
-                            {scaleMode === "PERCENT"
-                              ? `${pg.pct}%`
-                              : pg.avg.toFixed(1)}
+                          <span
+                            className="text-lg font-black text-black leading-none"
+                            style={{ fontFamily: "Cambria, Georgia, serif" }}
+                          >
+                            {overallScoreNum.toFixed(1)}
                           </span>
-                          <span className="text-[8px] font-bold text-slate-500 uppercase mt-0.5">
-                            {scaleMode === "PERCENT" ? "Index" : "/ 5.0"}
+                          <span className="text-[9px] font-semibold text-[#6D6E70] mt-0.5">
+                            out of 5
                           </span>
                         </div>
                       </div>
+
+                      <div className="flex-1 rounded-[10px] bg-[#FFF7ED] border border-[#FBE0B5] p-3 text-center flex flex-col items-center justify-center">
+                        <span
+                          className="text-2xl sm:text-3xl font-black text-[#F15A22] leading-none"
+                          style={{ fontFamily: "Cambria, Georgia, serif" }}
+                        >
+                          {overallPctNum}%
+                        </span>
+                        <span className="text-[10.5px] font-bold text-slate-800 mt-1">
+                          Benefits Index
+                        </span>
+                      </div>
                     </div>
-                  ))}
+                  </div>
+                </div>
+
+                {/* F. BOTTOM ROW: EARLY EVIDENCE (LEFT) + NEXT VALUE OPPORTUNITY (RIGHT) */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-1">
+                  {/* Left 8 cols: Early Evidence of Organizational Value */}
+                  <div className="lg:col-span-8 space-y-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="w-1 h-5 bg-[#F15A22] rounded-full" />
+                      {isEditingProgramSlide ? (
+                        <input
+                          type="text"
+                          value={ps.earlyEvidenceTitle}
+                          onChange={(e) =>
+                            updateDraftField(
+                              "earlyEvidenceTitle",
+                              e.target.value,
+                            )
+                          }
+                          className="flex-1 text-sm font-black text-black bg-orange-50/60 border border-[#F15A22]/40 rounded px-2 py-0.5 focus:outline-none"
+                          style={{ fontFamily: "Cambria, Georgia, serif" }}
+                        />
+                      ) : (
+                        <h4
+                          className="text-sm sm:text-base font-black text-[#000000]"
+                          style={{ fontFamily: "Cambria, Georgia, serif" }}
+                        >
+                          {ps.earlyEvidenceTitle}
+                        </h4>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+                      {(ps.earlyEvidence || []).slice(0, 4).map(
+                        (ev: any, idx: number) => (
+                          <div
+                            key={idx}
+                            className="rounded-[10px] border border-slate-200 bg-white p-2.5 shadow-2xs border-t-2 border-t-[#F15A22] flex flex-col gap-1.5"
+                          >
+                            <div className="flex items-center gap-1.5 text-[#F15A22]">
+                              <Icon
+                                icon={evidenceIcons[idx] || evidenceIcons[0]}
+                                width={18}
+                              />
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-[#6D6E70]">
+                                Evidence {idx + 1}
+                              </span>
+                            </div>
+                            {isEditingProgramSlide ? (
+                              <div className="space-y-1">
+                                <input
+                                  type="text"
+                                  value={ev.title}
+                                  onChange={(e) =>
+                                    updateDraftEvidence(
+                                      idx,
+                                      "title",
+                                      e.target.value,
+                                    )
+                                  }
+                                  className="w-full text-[11px] font-bold text-black bg-orange-50/60 border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                                />
+                                <textarea
+                                  rows={2}
+                                  value={ev.description}
+                                  onChange={(e) =>
+                                    updateDraftEvidence(
+                                      idx,
+                                      "description",
+                                      e.target.value,
+                                    )
+                                  }
+                                  className="w-full text-[10.5px] text-slate-600 bg-orange-50/60 border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                                />
+                              </div>
+                            ) : (
+                              <p className="text-[11px] leading-snug text-slate-700">
+                                <strong className="text-[#000000] font-extrabold">
+                                  {ev.title}
+                                </strong>{" "}
+                                {ev.description}
+                              </p>
+                            )}
+                          </div>
+                        ),
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right 4 cols: Next Value Opportunity */}
+                  <div className="lg:col-span-4 rounded-[12px] border border-[#FBE0B5] bg-[#FFF7ED] border-l-4 border-l-[#F15A22] p-3.5 flex flex-col justify-center space-y-2 shadow-2xs">
+                    <div className="flex items-center gap-1.5">
+                      <Icon
+                        icon="solar:double-alt-arrow-right-bold"
+                        width={20}
+                        className="text-[#F15A22] shrink-0"
+                      />
+                      {isEditingProgramSlide ? (
+                        <input
+                          type="text"
+                          value={ps.nextOpportunityTitle}
+                          onChange={(e) =>
+                            updateDraftField(
+                              "nextOpportunityTitle",
+                              e.target.value,
+                            )
+                          }
+                          className="flex-1 text-sm font-black text-black bg-white border border-[#F15A22]/40 rounded px-2 py-0.5 focus:outline-none"
+                          style={{ fontFamily: "Cambria, Georgia, serif" }}
+                        />
+                      ) : (
+                        <h4
+                          className="text-sm sm:text-base font-black text-[#000000]"
+                          style={{ fontFamily: "Cambria, Georgia, serif" }}
+                        >
+                          {ps.nextOpportunityTitle}
+                        </h4>
+                      )}
+                    </div>
+                    {isEditingProgramSlide ? (
+                      <textarea
+                        rows={3}
+                        value={ps.nextOpportunityText}
+                        onChange={(e) =>
+                          updateDraftField(
+                            "nextOpportunityText",
+                            e.target.value,
+                          )
+                        }
+                        className="w-full text-xs text-slate-800 bg-white border border-[#F15A22]/40 rounded px-2 py-1.5 focus:outline-none"
+                      />
+                    ) : (
+                      <p className="text-xs text-slate-800 leading-relaxed font-medium">
+                        {ps.nextOpportunityText}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* G. FOOTER */}
+                <div className="pt-2.5 border-t border-[#F15A22]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
+                  {isEditingProgramSlide ? (
+                    <input
+                      type="text"
+                      value={ps.footerNote}
+                      onChange={(e) =>
+                        updateDraftField("footerNote", e.target.value)
+                      }
+                      className="flex-1 italic text-[#6D6E70] bg-orange-50/60 border border-[#F15A22]/40 rounded px-2 py-0.5 focus:outline-none"
+                    />
+                  ) : (
+                    <span className="italic text-[#6D6E70]">
+                      {ps.footerNote}
+                    </span>
+                  )}
+
+                  {isEditingProgramSlide ? (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <span className="font-bold text-slate-700">Sponsor:</span>
+                      <input
+                        type="text"
+                        value={ps.programSponsor}
+                        onChange={(e) =>
+                          updateDraftField("programSponsor", e.target.value)
+                        }
+                        className="w-28 font-bold text-slate-900 bg-orange-50/60 border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                      />
+                      <span className="font-bold text-slate-700">Manager:</span>
+                      <input
+                        type="text"
+                        value={ps.programManager}
+                        onChange={(e) =>
+                          updateDraftField("programManager", e.target.value)
+                        }
+                        className="w-32 font-bold text-slate-900 bg-orange-50/60 border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                      />
+                    </div>
+                  ) : (
+                    <span className="font-bold text-slate-800 shrink-0">
+                      Program Sponsor:{" "}
+                      <span className="text-[#000000]">
+                        {ps.programSponsor}
+                      </span>{" "}
+                      &nbsp;|&nbsp; Program Manager:{" "}
+                      <span className="text-[#000000]">
+                        {ps.programManager}
+                      </span>
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -3307,7 +4034,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                     Worksheet
                   </h3>
                   <p className="text-xs text-slate-500">
-                    SuperAdmin settings: Changes automatically re-evaluate
+                    Admin governance settings: Changes automatically re-evaluate
                     scorecards, RAG labels, and conditional formatting
                   </p>
                 </div>
