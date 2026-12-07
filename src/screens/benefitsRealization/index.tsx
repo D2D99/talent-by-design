@@ -2720,12 +2720,11 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                 {/* A. EXECUTIVE HEADER */}
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 pr-0 sm:pr-36">
                   <div className="flex items-center gap-3 shrink-0">
-                    <span
-                      className="text-2xl sm:text-3xl font-black tracking-tight text-[#F15A22]"
-                      style={{ fontFamily: "Cambria, Georgia, serif" }}
-                    >
-                      Langara.
-                    </span>
+                    <img
+                      src="/static/img/langara-logo.png"
+                      alt="Langara College"
+                      className="h-10 sm:h-11 w-auto object-contain"
+                    />
                     <span className="hidden sm:block w-[2px] h-11 bg-[#F15A22]/70 rounded-full" />
                   </div>
                   <div className="min-w-0 flex-1 space-y-0.5">
