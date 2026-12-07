@@ -21,7 +21,7 @@ const Access3 = "/static/img/icons/access3.svg";
 const Access4 = "/static/img/icons/access4.svg";
 const PodLogo = "/static/img/POD-logo.svg";
 const PodInsightLogo = "/static/img/POD-insight.svg";
-const HeroImg = "/static/img/hero-img.png";
+// const HeroImg = "/static/img/hero-img.png";
 // const Test = "/static/img/test.png";
 
 const CapabilityPerformance = "/static/img/home/capability-performance.png";
@@ -29,11 +29,209 @@ const POD360 = "/static/img/home/pod-360.svg";
 import Footer from "../../components/footer";
 import SafeMarquee from "../../components/brandsMarquee";
 import CtaMarquee from "../../components/ctaMarquee";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { motion, useScroll, useSpring, useTransform } from "framer-motion";
 import { Modal, Ripple, initTWE } from "tw-elements";
 // import LoginModal from "../../components/loginModal";
 import SpinnerLoader from "../../components/spinnerLoader";
 import { useNavigate } from "react-router-dom";
+
+const PromoVideoSrc = "https://sk1awaunoot3ayfj.private.blob.vercel-storage.com/POD360-Promo-4K.mp4?vercel-blob-delegation=eyJzdG9yZUlkIjoic3RvcmVfU0sxQVdhVW5vb3QzYXlGaiIsIm93bmVySWQiOiJ0ZWFtX2daM1NQQ1dtTzdsc0dxZzI4czdjY0NxdiIsInBhdGhuYW1lIjoiKiIsIm9wZXJhdGlvbnMiOlsiZ2V0IiwiaGVhZCJdLCJ2YWxpZFVudGlsIjoxNzk2NjcxMTc4MTcyLCJpYXQiOjE3OTY2Mjc5NzkyMDV9.7PPrpW0twmPCNaO14CRk1GgRFPF4IICYkmw6zSmZOag&vercel-blob-signature=e_-UeRWGPPALOpSQ_LuaHsBMZ1AvAY6ynYCyna34Vz4";
+
+const DesktopScrollExpandPromoVideo = () => {
+  const runwayRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [isMuted, setIsMuted] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(true);
+
+  const { scrollYProgress } = useScroll({
+    target: runwayRef,
+    offset: ["start 80%", "end end"],
+  });
+
+  const smoothProgress = useSpring(scrollYProgress, {
+    stiffness: 85,
+    damping: 22,
+    mass: 0.35,
+  });
+
+  // 1. GPU-only 3D unfold + full-bleed 100% viewport takeover (62% -> 100% holds at 100%)
+  const scale = useTransform(smoothProgress, [0, 0.62, 1], [0.6, 1, 1]);
+  const rotateX = useTransform(smoothProgress, [0, 0.58, 1], [12, 0, 0]);
+  const translateY = useTransform(smoothProgress, [0, 0.58, 1], [24, 0, 0]);
+  const borderRadius = useTransform(smoothProgress, [0, 0.62, 1], [28, 0, 0]);
+
+  const hintOpacity = useTransform(smoothProgress, [0, 0.18], [1, 0]);
+
+  const togglePlay = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      v.play();
+      setIsPlaying(true);
+    } else {
+      v.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  const toggleMute = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.muted = !v.muted;
+    setIsMuted(v.muted);
+  };
+
+  const toggleFullscreen = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.requestFullscreen) {
+      v.requestFullscreen();
+    }
+  };
+
+  return (
+    <section
+      ref={runwayRef}
+      className="relative z-[90] w-full h-[200vh] sm:h-[225vh] sm:mt-14 mt-8"
+    >
+      <div className="sticky top-0 z-[90] h-screen w-full flex flex-col items-center justify-center overflow-hidden bg-transparent">
+        {/* 3D Perspective Full-Bleed Cinema Stage */}
+        <div
+          className="relative z-20 w-full h-full flex items-center justify-center"
+          style={{ perspective: "1500px" }}
+        >
+          <motion.div
+            style={{
+              scale,
+              rotateX,
+              y: translateY,
+              borderRadius,
+              transformOrigin: "center center",
+            }}
+            className="relative w-full aspect-video max-h-screen max-w-none overflow-hidden bg-black will-change-transform group flex items-center justify-center"
+          >
+            <video
+              ref={videoRef}
+              onClick={togglePlay}
+              onPlay={() => setIsPlaying(true)}
+              onPause={() => setIsPlaying(false)}
+              onVolumeChange={(e) => setIsMuted(e.currentTarget.muted)}
+              className="w-full h-full object-cover cursor-pointer"
+              src={PromoVideoSrc}
+              autoPlay
+              muted
+              loop
+              playsInline
+              preload="metadata"
+            >
+              Your browser does not support the video tag.
+            </video>
+
+            {/* Sleek Floating Glass Controls Pill (always visible while muted so sound is 1-click away) */}
+            <div
+              className={`absolute bottom-6 right-6 z-30 flex items-center gap-2 transition-opacity duration-300 ${
+                isMuted
+                  ? "opacity-100"
+                  : "opacity-95 sm:opacity-0 sm:group-hover:opacity-100"
+              }`}
+            >
+              <button
+                type="button"
+                onClick={togglePlay}
+                aria-label={isPlaying ? "Pause video" : "Play video"}
+                className="flex items-center justify-center w-10 h-10 rounded-full bg-black/55 hover:bg-[#448cd2] backdrop-blur-md text-white border border-white/20 transition cursor-pointer"
+              >
+                <Icon
+                  icon={isPlaying ? "solar:pause-bold" : "solar:play-bold"}
+                  width={18}
+                />
+              </button>
+              <button
+                type="button"
+                onClick={toggleMute}
+                aria-label={isMuted ? "Unmute video" : "Mute video"}
+                className="flex items-center gap-1.5 px-4 h-10 rounded-full bg-black/55 hover:bg-[#448cd2] backdrop-blur-md text-white text-xs font-semibold border border-white/20 transition cursor-pointer"
+              >
+                <Icon
+                  icon={
+                    isMuted
+                      ? "solar:volume-cross-bold"
+                      : "solar:volume-loud-bold"
+                  }
+                  width={17}
+                />
+                <span className="hidden sm:inline">
+                  {isMuted ? "Unmute" : "Sound On"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                aria-label="Fullscreen video"
+                className="flex items-center justify-center w-10 h-10 rounded-full bg-black/55 hover:bg-[#448cd2] backdrop-blur-md text-white border border-white/20 transition cursor-pointer"
+              >
+                <Icon icon="solar:full-screen-bold" width={17} />
+              </button>
+            </div>
+          </motion.div>
+        </div>
+
+        {/* Subtle Scroll-to-Expand Cue */}
+        <motion.div
+          style={{ opacity: hintOpacity }}
+          className="pointer-events-none absolute bottom-6 z-30 flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/85 backdrop-blur-md border border-[#448cd2]/25 shadow-sm text-[11px] font-bold tracking-[0.14em] text-[#1a3652] uppercase"
+        >
+          <Icon
+            icon="solar:mouse-minimalistic-linear"
+            width={16}
+            className="animate-bounce text-[var(--primary-color)]"
+          />
+          <span>Scroll to immerse</span>
+        </motion.div>
+      </div>
+    </section>
+  );
+};
+
+const ScrollExpandPromoVideo = () => {
+  const [isMobile, setIsMobile] = useState(
+    typeof window !== "undefined" ? window.innerWidth <= 1024 : false,
+  );
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 1024px)");
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  if (isMobile) {
+    return (
+      <section className="flex justify-center items-center w-full sm:mt-14 mt-8 mb-2 px-4">
+        <div className="flex justify-center items-center outline outline-1 p-2.5 sm:p-3.5 outline-[#448cd24a] rounded-lg bg-white w-full max-w-3xl">
+          <div className="w-full aspect-video rounded-md overflow-hidden bg-black">
+            <video
+              className="w-full h-full object-cover rounded-md"
+              src={PromoVideoSrc}
+              autoPlay
+              muted
+              loop
+              playsInline
+              controls
+              preload="metadata"
+            >
+              Your browser does not support the video tag.
+            </video>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  return <DesktopScrollExpandPromoVideo />;
+};
 
 const Home = () => {
   const navigate = useNavigate();
@@ -111,7 +309,7 @@ const Home = () => {
 
       {/* Hero Section Start */}
       <div
-        className="relative isolate md:pt-20 pt-12 overflow-hidden "
+        className="relative md:pt-20 pt-12 overflow-x-clip "
         id="hero-bg"
       >
         <div className="bg-svg !w-full absolute left-1/2 -translate-x-1/2 -z-10 pt-4">
@@ -225,10 +423,8 @@ const Home = () => {
             </button>
           </div>
 
-          <div className="lg:mt-32 sm:mt-20 mt-10 lg:mb-40 mb-20 relative max-w-5xl mx-auto px-4 group">
-            {/* The Integrated Analysis Mesh - 4 Inward Streams */}
+          {/* <div className="lg:mt-32 sm:mt-20 mt-10 lg:mb-40 mb-20 relative max-w-5xl mx-auto px-4 group">
             <div className="absolute inset-0 z-20 pointer-events-none hidden lg:block">
-              {/* 1. Real-time Readiness (Top Left) */}
               <div className="absolute -top-24 -left-20 flex flex-col items-center animate-[fadeSlideDown_1s_ease-out_forwards]">
                 <div className="bg-white/95 backdrop-blur-2xl px-5 py-3 rounded-2xl shadow-2xl border border-[var(--primary-color)]/20 flex flex-col items-center">
                   <span className="text-[10px] font-black text-[var(--dark-primary-color)] uppercase tracking-[0.2em]">
@@ -262,7 +458,6 @@ const Home = () => {
                 </svg>
               </div>
 
-              {/* 2. Operational Steadiness (Top Right) */}
               <div className="absolute -top-24 -right-20 flex flex-col items-center animate-[fadeSlideDown_1.2s_ease-out_forwards]">
                 <div className="bg-white/95 backdrop-blur-2xl px-5 py-3 rounded-2xl shadow-2xl border border-[var(--primary-color)]/20 flex flex-col items-center">
                   <span className="text-[10px] font-black text-[var(--dark-primary-color)] uppercase tracking-[0.2em]">
@@ -296,7 +491,6 @@ const Home = () => {
                 </svg>
               </div>
 
-              {/* 3. Digital Fluency (Bottom Left) */}
               <div className="absolute -bottom-24 -left-20 flex flex-col items-center animate-[fadeSlideUp_1.4s_ease-out_forwards]">
                 <svg
                   width="120"
@@ -330,7 +524,6 @@ const Home = () => {
                 </div>
               </div>
 
-              {/* 4. Leadership Intelligence (Bottom Right) */}
               <div className="absolute -bottom-24 -right-20 flex flex-col items-center animate-[fadeSlideUp_1.6s_ease-out_forwards]">
                 <svg
                   width="120"
@@ -365,7 +558,6 @@ const Home = () => {
               </div>
             </div>
 
-            {/* Main Dashboard Frame with Central Intelligence Core */}
             <div className="relative z-10 rounded-xl bg-white md:p-10 p-4 shadow-[0_50px_100px_-20px_rgba(68,140,210,0.2)] border border-gray-100 transition-all duration-1000 ease-out group-hover:shadow-[0_80px_150px_-30px_rgba(68,140,210,0.3)] group-hover:-translate-y-2">
               <div className="relative overflow-hidden">
                 <img
@@ -374,15 +566,12 @@ const Home = () => {
                   className="w-full h-auto transition-transform duration-1000 group-hover:scale-[1.01]"
                 />
 
-                {/* Central Intelligence Core */}
                 <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-none">
                   <div className="w-12 h-12 bg-[var(--primary-color)]/20 rounded-full blur-xl animate-pulse"></div>
                   <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 bg-[var(--primary-color)] rounded-full shadow-[0_0_20px_var(--primary-color)] animate-pulse"></div>
-                  {/* Subtle radiating rings */}
                   <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 border border-[var(--primary-color)]/30 rounded-full animate-[ping_3s_linear_infinite]"></div>
                 </div>
 
-                {/* Hotspot Markers on Image */}
                 <div className="absolute inset-0 z-20 pointer-events-none">
                   <div className="absolute top-[20%] left-[15%] w-2 h-2 bg-[var(--primary-color)] rounded-full animate-pulse shadow-[0_0_10px_var(--primary-color)]"></div>
                   <div className="absolute top-[20%] right-[15%] w-2 h-2 bg-[var(--primary-color)] rounded-full animate-pulse shadow-[0_0_10px_var(--primary-color)] [animation-delay:0.5s]"></div>
@@ -390,16 +579,13 @@ const Home = () => {
                   <div className="absolute bottom-[20%] right-[15%] w-2 h-2 bg-[var(--primary-color)] rounded-full animate-pulse shadow-[0_0_10px_var(--primary-color)] [animation-delay:1.5s]"></div>
                 </div>
 
-                {/* Subtle Light Reflection Overlay */}
                 <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/5 to-white/10 pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-700"></div>
               </div>
             </div>
 
-            {/* Background Halo Effects */}
             <div className="absolute -top-40 -right-40 w-96 h-96 bg-[var(--primary-color)]/5 rounded-full blur-[140px] -z-10 animate-pulse"></div>
             <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-[var(--dark-primary-color)]/5 rounded-full blur-[140px] -z-10"></div>
 
-            {/* Custom Keyframe Animations */}
             <style
               dangerouslySetInnerHTML={{
                 __html: `
@@ -414,23 +600,10 @@ const Home = () => {
             `,
               }}
             />
-          </div>
-        </div>
-
-        {/* <div className="flex justify-center items-center sm:mt-16 mt-10 mb-1">
-            <div className="flex justify-center items-center outline outline-1 p-3.5 outline-[#448cd24a] rounded-md w-full max-w-3xl">
-              <div className="w-full aspect-video">
-                <iframe
-                  className="w-full h-full rounded-md"
-                  src="https://www.youtube.com/embed/u31qwQUeGuM?si=Mz7d_njVcf_gIphX"
-                  title="YouTube video player"
-                  frameBorder="0"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              </div>
-            </div>
           </div> */}
+
+        </div>
+        <ScrollExpandPromoVideo />
       </div>
       {/* Hero Section End */}
 
