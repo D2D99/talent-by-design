@@ -312,7 +312,7 @@ const Home = () => {
         className="relative md:pt-20 pt-12 overflow-x-clip "
         id="hero-bg"
       >
-        <div className="bg-svg !w-full absolute left-1/2 -translate-x-1/2 -z-10 pt-4">
+        <div className="bg-svg !w-full absolute left-1/2 -translate-x-1/2 z-0 pointer-events-none pt-4">
           <svg
             width="2025"
             height="591"
