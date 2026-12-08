@@ -16,7 +16,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
       ? user.orgName
       : "Langara College",
   );
-  const [scaleMode, setScaleMode] = useState<"LIKERT" | "PERCENT">("LIKERT");
+  // KPI-Level RAG model (no 1-5 score averaging)
   const [activeView, setActiveView] = useState<
     "DASHBOARD" | "BENEFITS_MAP" | "SURVEY" | "TECHNICAL"
   >("DASHBOARD");
@@ -221,6 +221,237 @@ export const BenefitsRealizationDashboard: React.FC = () => {
   const isSuperAdmin = userRole === "superadmin";
   const isAuthorizedAdmin = isSuperAdmin || userRole === "admin";
 
+  // Multi-Project / Multi-Site Selection & KPI-Level RAG Management (+/-, Edit, N/A, Override)
+  const [selectedProjectId, setSelectedProjectId] = useState<string>("P1");
+  const [selectedSiteId, setSelectedSiteId] = useState<string>("P1-S1");
+  const [isKpiModalOpen, setIsKpiModalOpen] = useState(false);
+  const [kpiDraftScorecard, setKpiDraftScorecard] = useState<any[]>([]);
+  const [kpiDraftOverrideRag, setKpiDraftOverrideRag] =
+    useState<string>("Auto");
+  const [kpiDraftOverrideReason, setKpiDraftOverrideReason] =
+    useState<string>("");
+  const [kpiActiveDriverId, setKpiActiveDriverId] = useState<string>("B1");
+  const [savingKpis, setSavingKpis] = useState(false);
+
+  // + Add Project / Site Modal
+  const [isAddProjectModalOpen, setIsAddProjectModalOpen] = useState(false);
+  const [addProjectForm, setAddProjectForm] = useState({
+    mode: "site" as "site" | "project",
+    projectId: "P1",
+    projectName: "",
+    siteName: "",
+    departmentCode: "",
+    goLiveDate: "TBD",
+    benefitsOwner: "",
+  });
+  const [savingProjectSite, setSavingProjectSite] = useState(false);
+
+  const computeKpiRagStats = (kpis: any[] = [], overrideRag = "Auto") => {
+    let green = 0;
+    let amber = 0;
+    let red = 0;
+    let grey = 0;
+    (kpis || []).forEach((k: any) => {
+      const s = (k?.ragStatus || "").trim();
+      if (s === "Green") green++;
+      else if (s === "Amber") amber++;
+      else if (s === "Red") red++;
+      else grey++;
+    });
+    const quantifiedTotal = green + amber + red;
+    const greenPct =
+      quantifiedTotal > 0 ? Math.round((green / quantifiedTotal) * 100) : 0;
+    let autoRag = "Not Quantified";
+    if (quantifiedTotal > 0) {
+      if (greenPct >= 75) autoRag = "Green";
+      else if (greenPct >= 50) autoRag = "Amber";
+      else autoRag = "Red";
+    }
+    const effectiveRag =
+      overrideRag && overrideRag !== "Auto" ? overrideRag : autoRag;
+    return {
+      green,
+      amber,
+      red,
+      grey,
+      quantifiedTotal,
+      greenPct,
+      autoRag,
+      overrideRag: overrideRag || "Auto",
+      effectiveRag,
+    };
+  };
+
+  const projectsList: any[] = Array.isArray(data?.projects)
+    ? data.projects
+    : [];
+  const activeProject =
+    projectsList.find((p: any) => p.projectId === selectedProjectId) ||
+    projectsList[0] ||
+    null;
+  const activeSite =
+    activeProject?.sites?.find((s: any) => s.siteId === selectedSiteId) ||
+    activeProject?.sites?.[0] ||
+    null;
+  const activeScorecard: any[] =
+    (activeSite?.scorecard && activeSite.scorecard.length > 0
+      ? activeSite.scorecard
+      : data?.scorecard) || [];
+  const activeSiteKpis: any[] = activeScorecard.flatMap(
+    (d: any) => d.kpis || [],
+  );
+  const activeSiteRag = computeKpiRagStats(
+    activeSiteKpis,
+    activeSite?.overrideRag || data?.siteOverrideRag || "Auto",
+  );
+
+  const openKpiManager = (driverId = "B1") => {
+    setKpiDraftScorecard(JSON.parse(JSON.stringify(activeScorecard || [])));
+    setKpiDraftOverrideRag(
+      activeSite?.overrideRag || data?.siteOverrideRag || "Auto",
+    );
+    setKpiDraftOverrideReason(
+      activeSite?.overrideReason || data?.siteOverrideReason || "",
+    );
+    setKpiActiveDriverId(driverId);
+    setIsKpiModalOpen(true);
+  };
+
+  const handleSaveSiteKpis = async () => {
+    try {
+      setSavingKpis(true);
+      const res = await api.put("/benefits/kpis", {
+        orgName: selectedOrg,
+        projectId: activeProject?.projectId || "P1",
+        siteId: activeSite?.siteId || "P1-S1",
+        scorecard: kpiDraftScorecard,
+        overrideRag: kpiDraftOverrideRag,
+        overrideReason: kpiDraftOverrideReason,
+      });
+      if (res.data?.success && res.data?.data) {
+        setData(res.data.data);
+        setIsKpiModalOpen(false);
+        toast.success("KPI-level RAG scorecard saved & synced to exports!");
+      }
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.message || "Failed to save KPI scorecard",
+      );
+    } finally {
+      setSavingKpis(false);
+    }
+  };
+
+  const handleQuickSiteOverride = async (nextOverride: string) => {
+    try {
+      const res = await api.put("/benefits/kpis", {
+        orgName: selectedOrg,
+        projectId: activeProject?.projectId || "P1",
+        siteId: activeSite?.siteId || "P1-S1",
+        overrideRag: nextOverride,
+      });
+      if (res.data?.success && res.data?.data) {
+        setData(res.data.data);
+        toast.success(
+          nextOverride === "Auto"
+            ? "Site RAG reset to automatic (>=75% Green rule)"
+            : `Site RAG manually overridden to ${nextOverride}`,
+        );
+      }
+    } catch {
+      toast.error("Failed to update Site RAG override");
+    }
+  };
+
+  const handleAddProjectOrSite = async () => {
+    if (
+      addProjectForm.mode === "project" &&
+      !addProjectForm.projectName.trim()
+    ) {
+      toast.error("Please enter a Project Name");
+      return;
+    }
+    if (addProjectForm.mode === "site" && !addProjectForm.siteName.trim()) {
+      toast.error("Please enter a Site / Department Name");
+      return;
+    }
+    try {
+      setSavingProjectSite(true);
+      const res = await api.post("/benefits/projects", {
+        orgName: selectedOrg,
+        ...addProjectForm,
+      });
+      if (res.data?.success && res.data?.data) {
+        const updatedDoc = res.data.data;
+        setData(updatedDoc);
+        // Auto-select newly added project/site
+        const lastProj = updatedDoc.projects?.[updatedDoc.projects.length - 1];
+        if (addProjectForm.mode === "project" && lastProj) {
+          setSelectedProjectId(lastProj.projectId);
+          if (lastProj.sites?.[0]) setSelectedSiteId(lastProj.sites[0].siteId);
+        } else {
+          const targetP = updatedDoc.projects?.find(
+            (p: any) => p.projectId === addProjectForm.projectId,
+          );
+          const lastSite = targetP?.sites?.[targetP.sites.length - 1];
+          if (targetP && lastSite) {
+            setSelectedProjectId(targetP.projectId);
+            setSelectedSiteId(lastSite.siteId);
+          }
+        }
+        setIsAddProjectModalOpen(false);
+        setAddProjectForm({
+          mode: "site",
+          projectId: activeProject?.projectId || "P1",
+          projectName: "",
+          siteName: "",
+          departmentCode: "",
+          goLiveDate: "TBD",
+          benefitsOwner: "",
+        });
+        toast.success(
+          addProjectForm.mode === "project"
+            ? "New Project Wave added!"
+            : "New Department Site added with standard B1–B9 KPI template!",
+        );
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to add project/site");
+    } finally {
+      setSavingProjectSite(false);
+    }
+  };
+
+  const renderRagPill = (rag: string) => {
+    if (rag === "Green")
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#E8F8EE] text-[#1E824C] border border-[#A9DFBF] whitespace-nowrap">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#1E824C]" />
+          Green
+        </span>
+      );
+    if (rag === "Amber")
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#FFF9E6] text-[#B45309] border border-[#FAD7A0] whitespace-nowrap">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#F29705]" />
+          Amber
+        </span>
+      );
+    if (rag === "Red")
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#FEE2E2] text-[#B91C1C] border border-[#FCA5A5] whitespace-nowrap">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#D9534F]" />
+          Red
+        </span>
+      );
+    return (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
+        <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+        {rag || "Not Quantified"}
+      </span>
+    );
+  };
+
   useEffect(() => {
     if (
       user?.orgName &&
@@ -243,8 +474,12 @@ export const BenefitsRealizationDashboard: React.FC = () => {
   const handleExportExcel = async () => {
     try {
       setExportingExcel(true);
+      const siteQuery =
+        activeProject?.projectId && activeSite?.siteId
+          ? `&projectId=${encodeURIComponent(activeProject.projectId)}&siteId=${encodeURIComponent(activeSite.siteId)}`
+          : "";
       const res = await api.get(
-        `/benefits/export-excel?orgName=${encodeURIComponent(selectedOrg)}`,
+        `/benefits/export-excel?orgName=${encodeURIComponent(selectedOrg)}${siteQuery}`,
         { responseType: "blob" },
       );
       const blob = new Blob([res.data], {
@@ -551,13 +786,6 @@ export const BenefitsRealizationDashboard: React.FC = () => {
     reader.readAsText(file);
   };
 
-  const formatScore = (val: number) => {
-    if (scaleMode === "PERCENT") {
-      return `${Math.round((val / 5.0) * 100)}%`;
-    }
-    return val?.toFixed(1) || "0.0";
-  };
-
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "On Track":
@@ -688,30 +916,6 @@ export const BenefitsRealizationDashboard: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center justify-start md:justify-end gap-2">
-          {/* Scale Mode Switcher */}
-          <div className="flex items-center bg-slate-100 p-0.5 rounded-full text-[11px] font-bold border border-slate-200">
-            <button
-              onClick={() => setScaleMode("LIKERT")}
-              className={`px-3 py-1 rounded-full transition cursor-pointer ${
-                scaleMode === "LIKERT"
-                  ? "bg-[#F15A22] text-white shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              1–5 Scale
-            </button>
-            <button
-              onClick={() => setScaleMode("PERCENT")}
-              className={`px-3 py-1 rounded-full transition cursor-pointer ${
-                scaleMode === "PERCENT"
-                  ? "bg-[#F15A22] text-white shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              % Index
-            </button>
-          </div>
-
           {/* COMPACT TOOLS & EXPORTS DROPDOWN MENU (All Screen Sizes: Mobile, 1280px, Desktop) */}
           <div className="relative">
             <button
@@ -864,6 +1068,128 @@ export const BenefitsRealizationDashboard: React.FC = () => {
               </>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* =========================================================================
+          MULTI-PROJECT / SITE SELECTOR + SITE RAG RULE & OVERRIDE + "+ ADD PROJECT / SITE"
+          ========================================================================= */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 bg-slate-50/90 border border-slate-200/90 rounded-[12px] px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1">
+            <Icon
+              icon="solar:buildings-2-bold-duotone"
+              width={15}
+              className="text-[#F15A22]"
+            />
+            Project &amp; Site:
+          </span>
+          <select
+            value={`${activeProject?.projectId || "P1"}::${activeSite?.siteId || "P1-S1"}`}
+            onChange={(e) => {
+              const [pId, sId] = e.target.value.split("::");
+              setSelectedProjectId(pId);
+              setSelectedSiteId(sId);
+            }}
+            className="bg-white border border-slate-200 text-slate-800 rounded-[8px] px-2.5 py-1 text-xs font-bold focus:outline-none focus:ring-1 focus:ring-[#F15A22] cursor-pointer"
+          >
+            {(projectsList.length > 0
+              ? projectsList
+              : [
+                  {
+                    projectId: "P1",
+                    projectName: "Project 1 — Admin Group 1",
+                    sites: [
+                      {
+                        siteId: "P1-S1",
+                        siteName: "Privacy & Records Management (PRM)",
+                      },
+                    ],
+                  },
+                ]
+            ).map((proj: any) =>
+              (proj.sites || []).length > 0 ? (
+                proj.sites.map((st: any) => (
+                  <option
+                    key={`${proj.projectId}::${st.siteId}`}
+                    value={`${proj.projectId}::${st.siteId}`}
+                  >
+                    {proj.projectName} ➔ {st.siteName}
+                  </option>
+                ))
+              ) : (
+                <option
+                  key={`${proj.projectId}::NONE`}
+                  value={`${proj.projectId}::NONE`}
+                >
+                  {proj.projectName} (No sites yet)
+                </option>
+              ),
+            )}
+          </select>
+
+          {isAuthorizedAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                setAddProjectForm((prev) => ({
+                  ...prev,
+                  projectId: activeProject?.projectId || "P1",
+                }));
+                setIsAddProjectModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] bg-[#F15A22] hover:bg-[#d94d1a] text-white text-[11px] font-bold transition cursor-pointer shadow-2xs"
+            >
+              <Icon icon="lucide:plus" width={13} />
+              <span>Add Project / Site</span>
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Site Overall RAG Badge + Rule Tooltip */}
+          <div className="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-[8px] px-2.5 py-1">
+            <span className="text-[10.5px] font-bold text-slate-500">
+              Site RAG:
+            </span>
+            {renderRagPill(activeSiteRag.effectiveRag)}
+            <span className="text-[10.5px] font-semibold text-slate-600">
+              ({activeSiteRag.greenPct}% Green • {activeSiteRag.green}G /{" "}
+              {activeSiteRag.amber}A / {activeSiteRag.red}R
+              {activeSiteRag.grey > 0 ? ` • ${activeSiteRag.grey} Grey` : ""})
+            </span>
+          </div>
+
+          {/* Benefits Owner Manual Override Selector */}
+          {isAuthorizedAdmin && (
+            <select
+              value={activeSiteRag.overrideRag}
+              onChange={(e) => handleQuickSiteOverride(e.target.value)}
+              title="Auto rule: >=75% KPIs Green = Green, 50–74% = Amber, <50% = Red. Benefits Owner may override."
+              className="bg-white border border-slate-200 text-slate-700 rounded-[8px] px-2 py-1 text-[11px] font-bold focus:outline-none cursor-pointer"
+            >
+              <option value="Auto">RAG: Auto (≥75% Rule)</option>
+              <option value="Green">Owner Override: Green</option>
+              <option value="Amber">Owner Override: Amber</option>
+              <option value="Red">Owner Override: Red</option>
+            </select>
+          )}
+
+          {/* Program-Wide Site RAG Roll-Up Counts */}
+          {data?.programSiteRagCounts && (
+            <div className="inline-flex items-center gap-1.5 bg-[#FFF7ED] border border-[#FBE0B5] rounded-[8px] px-2.5 py-1 text-[10.5px] font-bold text-slate-700">
+              <span>All Sites ({data.programSiteRagCounts.total}):</span>
+              <span className="text-[#1E824C]">
+                {data.programSiteRagCounts.green}G
+              </span>
+              <span className="text-[#B45309]">
+                {data.programSiteRagCounts.amber}A
+              </span>
+              <span className="text-[#B91C1C]">
+                {data.programSiteRagCounts.red}R
+              </span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1034,21 +1360,25 @@ export const BenefitsRealizationDashboard: React.FC = () => {
               <div className="space-y-2 text-[11px]">
                 <div className="p-2 bg-slate-50 rounded border border-slate-100">
                   <div className="font-bold text-slate-800 flex items-center justify-between">
-                    <span>Driver Scores (/5.0)</span>
+                    <span>Site Overall RAG (% KPIs Green)</span>
                     <span className="text-[10px] text-slate-500 font-semibold">
-                      Mean Target: 4.0
+                      Target: ≥ 75% Green
                     </span>
                   </div>
                   <div className="grid grid-cols-3 gap-1 mt-1 text-[10px] font-semibold text-center">
                     <span className="bg-emerald-50 text-emerald-800 p-0.5 rounded border border-emerald-200">
-                      ≥ 4.0 Green
+                      ≥ 75% Green
                     </span>
                     <span className="bg-amber-50 text-amber-800 p-0.5 rounded border border-amber-200">
-                      3.5–3.9 Amb
+                      50–74% Amb
                     </span>
                     <span className="bg-rose-50 text-rose-800 p-0.5 rounded border border-rose-200">
-                      &lt; 3.5 Red
+                      &lt; 50% Red
                     </span>
+                  </div>
+                  <div className="text-[10px] text-slate-500 mt-1">
+                    Unquantified &amp; N/A KPIs appear as Grey and are excluded
+                    from the denominator. Benefits Owner override supported.
                   </div>
                 </div>
 
@@ -1155,17 +1485,21 @@ export const BenefitsRealizationDashboard: React.FC = () => {
               <div className="p-2.5 bg-orange-50/70 border border-orange-200 rounded-[8px] text-[10.5px] text-slate-700 space-y-1 mt-2">
                 <div className="font-extrabold text-[#F15A22] flex items-center gap-1">
                   <Icon icon="solar:calculator-minimalistic-bold" width={13} />
-                  <span>Realization Index Calculation</span>
+                  <span>KPI-Level RAG &amp; Site Roll-Up Rule</span>
                 </div>
                 <div>
                   <span className="font-bold text-slate-900">
-                    Program Score:
+                    No Blended Averages:
                   </span>{" "}
-                  Arithmetic mean of drivers B1–B9 (35.3 / 9 = 3.9 / 5.0).
+                  Each technical M365 KPI &amp; survey metric under B1–B9 is
+                  evaluated separately against its own threshold.
                 </div>
                 <div>
-                  <span className="font-bold text-slate-900">Index %:</span>{" "}
-                  (Score / 5.0) × 100% = (3.922 / 5.0) × 100% = 78%.
+                  <span className="font-bold text-slate-900">
+                    Site Overall RAG:
+                  </span>{" "}
+                  ≥75% Green = Green • 50–74% = Amber • &lt;50% = Red (Grey /
+                  N/A excluded; Benefits Owner override supported).
                 </div>
               </div>
             </div>
@@ -1296,8 +1630,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                         strokeWidth="8.5"
                         strokeDasharray="238.76"
                         strokeDashoffset={
-                          238.76 -
-                          (238.76 * (data?.realizationPercentage || 78)) / 100
+                          238.76 - (238.76 * activeSiteRag.greenPct) / 100
                         }
                         strokeLinecap="round"
                         fill="transparent"
@@ -1306,17 +1639,14 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                     </svg>
                     <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1">
                       <span className="text-base sm:text-lg 2xl:text-2xl font-black leading-none text-white tracking-tight">
-                        {scaleMode === "PERCENT"
-                          ? `${data?.realizationPercentage || 78}%`
-                          : `${data?.overallScore || 3.9}`}
-                        {scaleMode === "LIKERT" && (
-                          <span className="text-[10px] sm:text-xs font-semibold text-white/80">
-                            /5.0
-                          </span>
-                        )}
+                        {activeSiteRag.greenPct}%
                       </span>
                       <span className="text-[7.5px] sm:text-[8px] 2xl:text-[9px] font-extrabold text-white/95 mt-1 uppercase tracking-normal whitespace-nowrap">
-                        Program Score
+                        KPIs Green
+                      </span>
+                      <span className="text-[7px] font-bold text-white/85 mt-0.5 whitespace-nowrap">
+                        {activeSiteRag.green}G • {activeSiteRag.amber}A •{" "}
+                        {activeSiteRag.red}R
                       </span>
                     </div>
                   </div>
@@ -1667,9 +1997,9 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                   Baseline
                 </div>
                 <div
-                  className={`text-sm font-black mt-0.5 ${data?.activeCheckpointNumber === 1 ? "text-white" : "text-[#27AE60]"}`}
+                  className={`text-xs font-black mt-0.5 ${data?.activeCheckpointNumber === 1 ? "text-white" : "text-slate-600"}`}
                 >
-                  n/a / 5.0
+                  Baseline (Not Quantified)
                 </div>
               </button>
 
@@ -1706,11 +2036,15 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                   Hypercare / Op Readiness
                 </div>
                 <div
-                  className={`text-base font-black mt-0.5 ${(data?.activeCheckpointNumber || 2) === 2 ? "text-white" : "text-[#27AE60]"}`}
+                  className={`text-sm sm:text-base font-black mt-0.5 ${(data?.activeCheckpointNumber || 2) === 2 ? "text-white" : "text-[#27AE60]"}`}
                 >
-                  {scaleMode === "PERCENT"
-                    ? `${data?.realizationPercentage || 78}%`
-                    : `${data?.overallScore || 3.9} / 5.0`}
+                  {activeSiteRag.greenPct}% Green
+                </div>
+                <div
+                  className={`text-[9.5px] font-bold ${(data?.activeCheckpointNumber || 2) === 2 ? "text-white/85" : "text-slate-500"}`}
+                >
+                  {activeSiteRag.green}G • {activeSiteRag.amber}A •{" "}
+                  {activeSiteRag.red}R
                 </div>
               </button>
 
@@ -1749,7 +2083,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                 <div
                   className={`text-xs font-bold mt-1 ${data?.activeCheckpointNumber === 3 ? "text-white" : "text-slate-600"}`}
                 >
-                  TBC / 5.0 (Nov 2026)
+                  TBC • KPI RAG (Nov 2026)
                 </div>
               </button>
 
@@ -1788,7 +2122,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                 <div
                   className={`text-xs font-bold mt-1 ${data?.activeCheckpointNumber === 4 ? "text-white" : "text-slate-600"}`}
                 >
-                  TBC / 5.0 (~ TBD)
+                  TBC • KPI RAG (~ TBD)
                 </div>
               </button>
 
@@ -1827,7 +2161,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                 <div
                   className={`text-xs font-bold mt-1 ${data?.activeCheckpointNumber === 5 ? "text-white" : "text-slate-600"}`}
                 >
-                  TBC / 5.0 (~ TBD)
+                  TBC • KPI RAG (~ TBD)
                 </div>
               </button>
             </div>
@@ -2083,16 +2417,36 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                     <h3 className="text-xs sm:text-sm font-extrabold text-[#000000] tracking-tight truncate">
                       Benefits Scorecard{" "}
                       <span className="font-normal text-[9.5px] sm:text-[10px] text-slate-500 hidden sm:inline">
-                        (Provisional)
+                        (KPI-Level RAG)
                       </span>
                     </h3>
                   </div>
-                  <span className="text-[9.5px] sm:text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded shrink-0 whitespace-nowrap">
-                    Mean:{" "}
-                    {scaleMode === "PERCENT"
-                      ? `${data?.realizationPercentage || 78}%`
-                      : `${data?.overallScore || 3.9}`}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[9.5px] sm:text-[10px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded whitespace-nowrap">
+                      <span className="text-[#1E824C]">
+                        {activeSiteRag.green}G
+                      </span>{" "}
+                      •{" "}
+                      <span className="text-[#B45309]">
+                        {activeSiteRag.amber}A
+                      </span>{" "}
+                      •{" "}
+                      <span className="text-[#B91C1C]">
+                        {activeSiteRag.red}R
+                      </span>
+                    </span>
+                    {isAuthorizedAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => openKpiManager("B1")}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-50 hover:bg-orange-100 text-[#F15A22] border border-orange-200 text-[10px] font-bold transition cursor-pointer whitespace-nowrap"
+                        title="Add (+), remove (-), edit KPIs or mark N/A per benefit"
+                      >
+                        <Icon icon="solar:pen-new-square-bold" width={12} />
+                        <span>Edit KPIs (+/-)</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Table Headers */}
@@ -2100,17 +2454,19 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                   <div className="col-span-7 flex items-center gap-1">
                     <span>Benefit (B1 – B9)</span>
                     <span className="text-[8px] font-normal text-slate-400 lowercase italic hidden sm:inline">
-                      (click row to view evidence)
+                      (click to expand KPIs)
                     </span>
                   </div>
-                  <div className="col-span-2 text-center">Score</div>
-                  <div className="col-span-3 text-right">Status</div>
+                  <div className="col-span-2 text-center">KPIs</div>
+                  <div className="col-span-3 text-right">RAG Summary</div>
                 </div>
 
-                {/* B1-B9 Rows with Click-to-Inspect Evidence */}
+                {/* B1-B9 Rows with Click-to-Inspect Individual KPIs */}
                 <div className="divide-y divide-slate-100 text-xs">
-                  {(data?.scorecard || []).map((b: any) => {
+                  {activeScorecard.map((b: any) => {
                     const isExpanded = expandedDriver === b.driverId;
+                    const drvKpis = Array.isArray(b.kpis) ? b.kpis : [];
+                    const drvRag = computeKpiRagStats(drvKpis, "Auto");
                     return (
                       <div
                         key={b.driverId}
@@ -2121,7 +2477,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                             setExpandedDriver(isExpanded ? null : b.driverId)
                           }
                           className="grid grid-cols-12 items-center gap-1 cursor-pointer hover:bg-slate-50/80 rounded px-1 py-0.5"
-                          title="Click to view verified evidence and verification metrics"
+                          title="Click to view individual KPIs, thresholds, and RAG status"
                         >
                           <div className="col-span-7 flex items-center gap-1 min-w-0">
                             <Icon
@@ -2145,47 +2501,138 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                           </div>
 
                           <div className="col-span-2 flex items-center justify-center">
-                            <span className="font-bold text-slate-900 text-[10.5px] sm:text-[11px] 2xl:text-xs shrink-0">
-                              {formatScore(b.score)}
+                            <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded whitespace-nowrap">
+                              {drvKpis.length} KPI
+                              {drvKpis.length === 1 ? "" : "s"}
                             </span>
                           </div>
 
-                          <div className="col-span-3 flex justify-end">
-                            {getStatusBadge(b.status)}
+                          <div className="col-span-3 flex items-center justify-end gap-1 flex-wrap">
+                            {drvRag.green > 0 && (
+                              <span className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-[#E8F8EE] text-[#1E824C] border border-[#A9DFBF]">
+                                {drvRag.green}G
+                              </span>
+                            )}
+                            {drvRag.amber > 0 && (
+                              <span className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-[#FFF9E6] text-[#B45309] border border-[#FAD7A0]">
+                                {drvRag.amber}A
+                              </span>
+                            )}
+                            {drvRag.red > 0 && (
+                              <span className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-[#FEE2E2] text-[#B91C1C] border border-[#FCA5A5]">
+                                {drvRag.red}R
+                              </span>
+                            )}
+                            {drvRag.grey > 0 && (
+                              <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
+                                {drvRag.grey} Grey
+                              </span>
+                            )}
                           </div>
                         </div>
 
-                        {/* Expandable Evidence Card */}
+                        {/* Expandable Individual KPIs Card */}
                         {isExpanded && (
-                          <div className="mt-1 ml-4 mr-1 p-2.5 bg-slate-50 border border-slate-200 rounded-[8px] text-[10.5px] space-y-1.5 animate-in fade-in duration-150">
+                          <div className="mt-1 ml-3 mr-1 p-2.5 bg-slate-50 border border-slate-200 rounded-[8px] text-[10.5px] space-y-2 animate-in fade-in duration-150">
                             <div className="flex flex-wrap items-center justify-between gap-1.5">
                               <div className="flex items-center gap-1.5 font-bold text-slate-800 text-[10px]">
                                 <Icon
-                                  icon="solar:document-text-bold"
+                                  icon="solar:checklist-minimalistic-bold"
                                   width={13}
                                   className="text-[#F15A22]"
                                 />
                                 <span>
-                                  Verified Evidence &amp; Verification Metrics
+                                  Separate KPIs ({b.driverId}) —
+                                  Threshold-Driven RAG
                                 </span>
                               </div>
-                              {b.strategicPriority && (
-                                <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-orange-100 text-[#F15A22] border border-orange-200">
-                                  Supports: {b.strategicPriority}
-                                </span>
-                              )}
+                              <div className="flex items-center gap-1.5">
+                                {b.strategicPriority && (
+                                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-orange-100 text-[#F15A22] border border-orange-200">
+                                    {b.strategicPriority}
+                                  </span>
+                                )}
+                                {isAuthorizedAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openKpiManager(b.driverId);
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-white hover:bg-orange-50 text-[#F15A22] border border-orange-200 text-[9px] font-bold cursor-pointer"
+                                  >
+                                    +/- Edit
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                            <p className="text-slate-600 leading-snug">
-                              {b.evidence ||
-                                "No specific verification metrics logged for this driver."}
-                            </p>
-                            {b.measurableKpis && (
-                              <div className="pt-1 border-t border-slate-200/70 text-[10px] text-slate-500">
-                                <strong className="text-slate-700">
-                                  Measurable KPIs:
-                                </strong>{" "}
-                                {b.measurableKpis}
+
+                            {drvKpis.length > 0 ? (
+                              <div className="space-y-1.5">
+                                {drvKpis.map((k: any, kIdx: number) => (
+                                  <div
+                                    key={k.kpiId || kIdx}
+                                    className="bg-white border border-slate-200/80 rounded-[6px] p-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-bold text-slate-900 text-[10.5px]">
+                                          {k.name}
+                                        </span>
+                                        <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-500 text-[8.5px] font-bold uppercase">
+                                          {k.source ||
+                                            k.category ||
+                                            "Technical"}
+                                        </span>
+                                      </div>
+                                      <div className="text-[9.5px] text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-2">
+                                        {k.baseline &&
+                                          k.baseline !== "n/a" &&
+                                          k.baseline !== "-" && (
+                                            <span>
+                                              Baseline:{" "}
+                                              <strong className="text-slate-700">
+                                                {k.baseline}
+                                              </strong>{" "}
+                                              ➔
+                                            </span>
+                                          )}
+                                        <span>
+                                          Current:{" "}
+                                          <strong className="text-slate-900">
+                                            {k.actualValue || "—"}
+                                          </strong>
+                                        </span>
+                                        {k.variance &&
+                                          k.variance !== "n/a" &&
+                                          k.variance !== "-" && (
+                                            <span className="font-bold text-[#F15A22]">
+                                              ({k.variance})
+                                            </span>
+                                          )}
+                                        {k.thresholdRule && (
+                                          <span className="text-slate-400">
+                                            • Target: {k.thresholdRule}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {k.description && (
+                                        <p className="text-[9.5px] text-slate-500 leading-snug mt-0.5">
+                                          {k.description}
+                                        </p>
+                                      )}
+                                    </div>
+                                    <div className="shrink-0">
+                                      {renderRagPill(k.ragStatus)}
+                                    </div>
+                                  </div>
+                                ))}
                               </div>
+                            ) : (
+                              <p className="text-slate-500 italic">
+                                No individual KPIs added yet. Click +/- Edit to
+                                add KPIs.
+                              </p>
                             )}
                           </div>
                         )}
@@ -2497,24 +2944,6 @@ export const BenefitsRealizationDashboard: React.FC = () => {
               ? programSlideDraft
               : buildProgramSlideDefaults(data);
 
-          const liveMeanScore =
-            scorecardDrivers.length > 0
-              ? Math.round(
-                  (scorecardDrivers.reduce(
-                    (acc: number, d: any) => acc + (Number(d.score) || 0),
-                    0,
-                  ) /
-                    scorecardDrivers.length) *
-                    10,
-                ) / 10
-              : Number(data?.overallScore) || 3.9;
-          const overallScoreNum = isEditingProgramSlide
-            ? liveMeanScore
-            : Number(data?.overallScore) || 3.9;
-          const overallPctNum = isEditingProgramSlide
-            ? Math.round((liveMeanScore / 5.0) * 100)
-            : Math.round(Number(data?.realizationPercentage) || 78);
-
           const activeBudgetRows =
             isEditingProgramSlide && Array.isArray(ps.budget)
               ? ps.budget
@@ -2565,20 +2994,6 @@ export const BenefitsRealizationDashboard: React.FC = () => {
               const nextEv = [...(base.earlyEvidence || [])];
               nextEv[idx] = { ...(nextEv[idx] || {}), [key]: value };
               return { ...base, earlyEvidence: nextEv };
-            });
-          };
-
-          const updateDraftScore = (driverId: string, value: string) => {
-            const parsed = Math.max(0, Math.min(5, Number(value) || 0));
-            setProgramSlideDraft((prev: any) => {
-              const base = prev || buildProgramSlideDefaults(data);
-              return {
-                ...base,
-                scorecardScores: {
-                  ...(base.scorecardScores || {}),
-                  [driverId]: parsed,
-                },
-              };
             });
           };
 
@@ -2935,7 +3350,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                   )}
                 </div>
 
-                {/* E. FOUR PROGRESS-TO-FULL-REALIZATION DONUT CARDS (LIVE FROM B1-B9) */}
+                {/* E. FOUR KPI-LEVEL RAG DISTRIBUTION CARDS (GREEN / AMBER / RED COUNTS — NO BLENDED AVERAGES) */}
                 <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-3.5">
                   {priorityGroups.map((pg) => {
                     const meta = priorityBrandMeta[pg.priority] || {
@@ -2943,9 +3358,20 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                       ringColor: "#F15A22",
                       icon: "solar:chart-bold-duotone",
                     };
-                    const groupDrivers = mapRows.filter(
-                      (r) => r.priority === pg.priority,
+                    const prioDrivers = activeScorecard.filter(
+                      (d: any) =>
+                        (d.strategicPriority || "").toLowerCase() ===
+                        pg.priority.toLowerCase(),
                     );
+                    const prioKpis = prioDrivers.flatMap(
+                      (d: any) => d.kpis || [],
+                    );
+                    const prRag = computeKpiRagStats(prioKpis, "Auto");
+                    const C = 238.76;
+                    const qTot = prRag.quantifiedTotal || 1;
+                    const gLen = (prRag.green / qTot) * C;
+                    const aLen = (prRag.amber / qTot) * C;
+                    const rLen = (prRag.red / qTot) * C;
                     return (
                       <div
                         key={pg.priority}
@@ -2969,14 +3395,12 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                             </span>
                           </div>
                           <span className="text-[9.5px] font-bold leading-tight text-right shrink-0 opacity-95">
-                            {pg.pct}% Progress to
-                            <br />
-                            Full Realization
+                            {pg.driverIds.join(", ")}
                           </span>
                         </div>
 
-                        {/* Donut + Drivers List */}
-                        <div className="p-3 flex items-center gap-2.5 flex-1">
+                        {/* 3-Segment RAG Donut + Green / Amber / Red Counts */}
+                        <div className="p-3 flex items-center gap-3 flex-1">
                           <div className="relative w-[84px] h-[84px] shrink-0 flex items-center justify-center">
                             <svg
                               viewBox="0 0 100 100"
@@ -2990,121 +3414,206 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                                 strokeWidth="11"
                                 fill="transparent"
                               />
-                              <circle
-                                cx="50"
-                                cy="50"
-                                r="38"
-                                stroke={meta.ringColor}
-                                strokeWidth="11"
-                                strokeDasharray="238.76"
-                                strokeDashoffset={
-                                  238.76 - (238.76 * pg.pct) / 100
-                                }
-                                strokeLinecap="round"
-                                fill="transparent"
-                                className="transition-all duration-700 ease-out"
-                              />
+                              {prRag.green > 0 && (
+                                <circle
+                                  cx="50"
+                                  cy="50"
+                                  r="38"
+                                  stroke="#1E824C"
+                                  strokeWidth="11"
+                                  strokeDasharray={`${gLen} ${C}`}
+                                  strokeDashoffset={0}
+                                  fill="transparent"
+                                />
+                              )}
+                              {prRag.amber > 0 && (
+                                <circle
+                                  cx="50"
+                                  cy="50"
+                                  r="38"
+                                  stroke="#F29705"
+                                  strokeWidth="11"
+                                  strokeDasharray={`${aLen} ${C}`}
+                                  strokeDashoffset={-gLen}
+                                  fill="transparent"
+                                />
+                              )}
+                              {prRag.red > 0 && (
+                                <circle
+                                  cx="50"
+                                  cy="50"
+                                  r="38"
+                                  stroke="#D9534F"
+                                  strokeWidth="11"
+                                  strokeDasharray={`${rLen} ${C}`}
+                                  strokeDashoffset={-(gLen + aLen)}
+                                  fill="transparent"
+                                />
+                              )}
                             </svg>
                             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                               <span
-                                className="text-lg font-black text-black leading-none"
+                                className="text-base font-black text-black leading-none"
                                 style={{
                                   fontFamily: "Cambria, Georgia, serif",
                                 }}
                               >
-                                {pg.avg.toFixed(1)}
+                                {prRag.greenPct}%
                               </span>
-                              <span className="text-[9px] font-semibold text-[#6D6E70] mt-0.5">
-                                out of 5
+                              <span className="text-[8.5px] font-semibold text-[#6D6E70] mt-0.5">
+                                KPIs Green
                               </span>
                             </div>
                           </div>
 
-                          <div className="flex-1 min-w-0 rounded-[8px] bg-slate-50 border border-slate-100 p-2 space-y-1">
-                            {groupDrivers.map((gd) => (
-                              <div
-                                key={gd.id}
-                                className="text-[10px] leading-snug text-slate-700 flex items-start gap-1"
-                              >
-                                <span className="font-black text-[#F15A22] shrink-0">
-                                  {gd.id}
-                                </span>
-                                <span className="line-clamp-2 font-medium">
-                                  {gd.name}
-                                </span>
-                              </div>
-                            ))}
+                          <div className="flex-1 min-w-0 rounded-[8px] bg-slate-50 border border-slate-100 p-2 space-y-1 text-[11px] font-bold">
+                            <div className="flex items-center justify-between text-[#1E824C]">
+                              <span className="flex items-center gap-1.5">
+                                <span className="w-2 h-2 rounded-full bg-[#1E824C]" />
+                                Green
+                              </span>
+                              <span>{prRag.green}</span>
+                            </div>
+                            <div className="flex items-center justify-between text-[#B45309]">
+                              <span className="flex items-center gap-1.5">
+                                <span className="w-2 h-2 rounded-full bg-[#F29705]" />
+                                Amber
+                              </span>
+                              <span>{prRag.amber}</span>
+                            </div>
+                            <div className="flex items-center justify-between text-[#B91C1C]">
+                              <span className="flex items-center gap-1.5">
+                                <span className="w-2 h-2 rounded-full bg-[#D9534F]" />
+                                Red
+                              </span>
+                              <span>{prRag.red}</span>
+                            </div>
+                            <div className="pt-1 border-t border-slate-200/80 text-[9.5px] font-semibold text-slate-500 flex items-center justify-between">
+                              <span>Grey (Excl.)</span>
+                              <span>{prRag.grey}</span>
+                            </div>
                           </div>
                         </div>
                       </div>
                     );
                   })}
 
-                  {/* 4th Card: Overall LCP Benefits Health */}
-                  <div className="rounded-[12px] border border-slate-200 bg-white overflow-hidden shadow-2xs flex flex-col">
-                    <div className="bg-[#1F2937] text-white px-3 py-2 flex items-center justify-center">
-                      <span
-                        className="text-xs font-black tracking-tight"
-                        style={{ fontFamily: "Cambria, Georgia, serif" }}
-                      >
-                        Overall LCP Benefits Health
-                      </span>
-                    </div>
-                    <div className="p-3 flex items-center justify-between gap-2.5 flex-1">
-                      <div className="relative w-[88px] h-[88px] shrink-0 flex items-center justify-center">
-                        <svg
-                          viewBox="0 0 100 100"
-                          className="w-full h-full rotate-[-90deg]"
-                        >
-                          <circle
-                            cx="50"
-                            cy="50"
-                            r="38"
-                            stroke="#E5E7EB"
-                            strokeWidth="11"
-                            fill="transparent"
-                          />
-                          <circle
-                            cx="50"
-                            cy="50"
-                            r="38"
-                            stroke="#F15A22"
-                            strokeWidth="11"
-                            strokeDasharray="238.76"
-                            strokeDashoffset={
-                              238.76 - (238.76 * overallPctNum) / 100
-                            }
-                            strokeLinecap="round"
-                            fill="transparent"
-                            className="transition-all duration-700 ease-out"
-                          />
-                        </svg>
-                        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                  {/* 4th Card: Overall LCP Benefits Health (KPI RAG + Site RAG Counts) */}
+                  {(() => {
+                    const C = 238.76;
+                    const qTot = activeSiteRag.quantifiedTotal || 1;
+                    const gLen = (activeSiteRag.green / qTot) * C;
+                    const aLen = (activeSiteRag.amber / qTot) * C;
+                    const rLen = (activeSiteRag.red / qTot) * C;
+                    const sCounts = data?.programSiteRagCounts || {
+                      green: 1,
+                      amber: 0,
+                      red: 0,
+                      total: 1,
+                    };
+                    return (
+                      <div className="rounded-[12px] border border-slate-200 bg-white overflow-hidden shadow-2xs flex flex-col">
+                        <div className="bg-[#1F2937] text-white px-3 py-2 flex items-center justify-between gap-2">
                           <span
-                            className="text-lg font-black text-black leading-none"
+                            className="text-xs font-black tracking-tight"
                             style={{ fontFamily: "Cambria, Georgia, serif" }}
                           >
-                            {overallScoreNum.toFixed(1)}
+                            Overall LCP Benefits Health
                           </span>
-                          <span className="text-[9px] font-semibold text-[#6D6E70] mt-0.5">
-                            out of 5
+                          <span className="text-[9.5px] font-bold opacity-90 shrink-0">
+                            {sCounts.total}{" "}
+                            {sCounts.total === 1 ? "Site" : "Sites"}:{" "}
+                            {sCounts.green}G • {sCounts.amber}A • {sCounts.red}R
                           </span>
                         </div>
-                      </div>
+                        <div className="p-3 flex items-center justify-between gap-2.5 flex-1">
+                          <div className="relative w-[84px] h-[84px] shrink-0 flex items-center justify-center">
+                            <svg
+                              viewBox="0 0 100 100"
+                              className="w-full h-full rotate-[-90deg]"
+                            >
+                              <circle
+                                cx="50"
+                                cy="50"
+                                r="38"
+                                stroke="#E5E7EB"
+                                strokeWidth="11"
+                                fill="transparent"
+                              />
+                              {activeSiteRag.green > 0 && (
+                                <circle
+                                  cx="50"
+                                  cy="50"
+                                  r="38"
+                                  stroke="#1E824C"
+                                  strokeWidth="11"
+                                  strokeDasharray={`${gLen} ${C}`}
+                                  strokeDashoffset={0}
+                                  fill="transparent"
+                                />
+                              )}
+                              {activeSiteRag.amber > 0 && (
+                                <circle
+                                  cx="50"
+                                  cy="50"
+                                  r="38"
+                                  stroke="#F29705"
+                                  strokeWidth="11"
+                                  strokeDasharray={`${aLen} ${C}`}
+                                  strokeDashoffset={-gLen}
+                                  fill="transparent"
+                                />
+                              )}
+                              {activeSiteRag.red > 0 && (
+                                <circle
+                                  cx="50"
+                                  cy="50"
+                                  r="38"
+                                  stroke="#D9534F"
+                                  strokeWidth="11"
+                                  strokeDasharray={`${rLen} ${C}`}
+                                  strokeDashoffset={-(gLen + aLen)}
+                                  fill="transparent"
+                                />
+                              )}
+                            </svg>
+                            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                              <span
+                                className="text-base font-black text-black leading-none"
+                                style={{
+                                  fontFamily: "Cambria, Georgia, serif",
+                                }}
+                              >
+                                {activeSiteRag.greenPct}%
+                              </span>
+                              <span className="text-[8.5px] font-semibold text-[#6D6E70] mt-0.5">
+                                KPIs Green
+                              </span>
+                            </div>
+                          </div>
 
-                      <div className="flex-1 rounded-[10px] bg-[#FFF7ED] border border-[#FBE0B5] p-3 text-center flex flex-col items-center justify-center">
-                        <span
-                          className="text-2xl sm:text-3xl font-black text-[#F15A22] leading-none"
-                          style={{ fontFamily: "Cambria, Georgia, serif" }}
-                        >
-                          {overallPctNum}%
-                        </span>
-                        <span className="text-[10.5px] font-bold text-slate-800 mt-1">
-                          Benefits Index
-                        </span>
+                          <div className="flex-1 rounded-[10px] bg-[#FFF7ED] border border-[#FBE0B5] p-2.5 space-y-1 text-[11px] font-bold">
+                            <div className="flex items-center justify-between text-[#1E824C]">
+                              <span>● Green</span>
+                              <span>{activeSiteRag.green}</span>
+                            </div>
+                            <div className="flex items-center justify-between text-[#B45309]">
+                              <span>● Amber</span>
+                              <span>{activeSiteRag.amber}</span>
+                            </div>
+                            <div className="flex items-center justify-between text-[#B91C1C]">
+                              <span>● Red</span>
+                              <span>{activeSiteRag.red}</span>
+                            </div>
+                            <div className="pt-1 border-t border-[#FBE0B5] flex items-center justify-between text-[9.5px] text-slate-700">
+                              <span>Site RAG:</span>
+                              {renderRagPill(activeSiteRag.effectiveRag)}
+                            </div>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
+                    );
+                  })()}
                 </div>
 
                 {/* F. BOTTOM ROW: EARLY EVIDENCE (LEFT) + NEXT VALUE OPPORTUNITY (RIGHT) */}
@@ -3137,8 +3646,9 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
-                      {(ps.earlyEvidence || []).slice(0, 4).map(
-                        (ev: any, idx: number) => (
+                      {(ps.earlyEvidence || [])
+                        .slice(0, 4)
+                        .map((ev: any, idx: number) => (
                           <div
                             key={idx}
                             className="rounded-[10px] border border-slate-200 bg-white p-2.5 shadow-2xs border-t-2 border-t-[#F15A22] flex flex-col gap-1.5"
@@ -3188,8 +3698,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                               </p>
                             )}
                           </div>
-                        ),
-                      )}
+                        ))}
                     </div>
                   </div>
 
@@ -3319,8 +3828,8 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                       <tr className="bg-slate-900 text-white uppercase text-[10px] tracking-wider font-bold">
                         <th className="p-3">Supports Strategic Priority of:</th>
                         <th className="p-3">Benefit (B1 – B9)</th>
-                        <th className="p-3 text-center">PRM Score</th>
-                        <th className="p-3 text-center">Status</th>
+                        <th className="p-3 text-center">KPI RAG (G / A / R)</th>
+                        <th className="p-3 text-center">Site Status</th>
                         <th className="p-3">Measurable KPIs</th>
                       </tr>
                     </thead>
@@ -3334,6 +3843,13 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                           : isTech
                             ? "bg-amber-50 text-amber-800 border-amber-200"
                             : "bg-emerald-50 text-[#1E824C] border-emerald-200";
+                        const drvObj = activeScorecard.find(
+                          (d: any) => d.driverId === row.id,
+                        );
+                        const drvRag = computeKpiRagStats(
+                          drvObj?.kpis || [],
+                          "Auto",
+                        );
                         return (
                           <tr
                             key={row.id}
@@ -3354,27 +3870,32 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                               </span>
                               {row.name}
                             </td>
-                            <td className="p-3 text-center font-black text-[#F15A22] text-[13px]">
-                              {isEditingProgramSlide ? (
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={5}
-                                  step={0.1}
-                                  value={row.score}
-                                  onChange={(e) =>
-                                    updateDraftScore(row.id, e.target.value)
-                                  }
-                                  className="w-16 text-center font-black text-[#F15A22] bg-orange-50/70 border border-[#F15A22]/50 rounded px-1.5 py-0.5 focus:outline-none focus:ring-1 focus:ring-[#F15A22]"
-                                />
-                              ) : scaleMode === "PERCENT" ? (
-                                `${Math.round((row.score / 5.0) * 100)}%`
-                              ) : (
-                                row.score.toFixed(1)
-                              )}
+                            <td className="p-3 text-center">
+                              <div className="inline-flex items-center justify-center gap-1 flex-wrap">
+                                {drvRag.green > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-[#E8F8EE] text-[#1E824C] border border-[#A9DFBF]">
+                                    {drvRag.green}G
+                                  </span>
+                                )}
+                                {drvRag.amber > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-[#FFF9E6] text-[#B45309] border border-[#FAD7A0]">
+                                    {drvRag.amber}A
+                                  </span>
+                                )}
+                                {drvRag.red > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-[#FEE2E2] text-[#B91C1C] border border-[#FCA5A5]">
+                                    {drvRag.red}R
+                                  </span>
+                                )}
+                                {drvRag.grey > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
+                                    {drvRag.grey} Grey
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td className="p-3 text-center">
-                              {getStatusBadge(row.status)}
+                              {renderRagPill(drvRag.effectiveRag)}
                             </td>
                             <td className="p-3 text-[11px] text-slate-600 leading-relaxed max-w-md">
                               {row.kpis}
@@ -3460,7 +3981,10 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                             type="text"
                             value={ps.projectProgress}
                             onChange={(e) =>
-                              updateDraftField("projectProgress", e.target.value)
+                              updateDraftField(
+                                "projectProgress",
+                                e.target.value,
+                              )
                             }
                             className="w-24 text-sm font-black text-[#F15A22] bg-white border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
                           />
@@ -3595,28 +4119,28 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                                 b.fundType
                               )}
                             </td>
-                            {(
-                              ["baseline", "ytd", "etc", "eac"] as const
-                            ).map((colKey) => (
-                              <td key={colKey} className="p-2.5 text-right">
-                                {isEditingProgramSlide ? (
-                                  <input
-                                    type="text"
-                                    value={b[colKey]}
-                                    onChange={(e) =>
-                                      updateDraftBudget(
-                                        i,
-                                        colKey,
-                                        e.target.value,
-                                      )
-                                    }
-                                    className="w-24 text-right font-semibold text-slate-900 bg-white border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
-                                  />
-                                ) : (
-                                  b[colKey]
-                                )}
-                              </td>
-                            ))}
+                            {(["baseline", "ytd", "etc", "eac"] as const).map(
+                              (colKey) => (
+                                <td key={colKey} className="p-2.5 text-right">
+                                  {isEditingProgramSlide ? (
+                                    <input
+                                      type="text"
+                                      value={b[colKey]}
+                                      onChange={(e) =>
+                                        updateDraftBudget(
+                                          i,
+                                          colKey,
+                                          e.target.value,
+                                        )
+                                      }
+                                      className="w-24 text-right font-semibold text-slate-900 bg-white border border-[#F15A22]/40 rounded px-1.5 py-0.5 focus:outline-none"
+                                    />
+                                  ) : (
+                                    b[colKey]
+                                  )}
+                                </td>
+                              ),
+                            )}
                             <td className="p-2.5 text-center">
                               {isEditingProgramSlide ? (
                                 <input
@@ -4974,6 +5498,604 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                 />
                 <span>
                   {savingSurveys ? "Saving..." : "Save Survey Results"}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: BENEFITS SCORECARD KPI MANAGER (+/- ADD, REMOVE, EDIT, MARK N/A & SITE OVERRIDE)
+          ========================================================================= */}
+      {isKpiModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4"
+          onClick={() => setIsKpiModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-[16px] shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[90vh] flex flex-col p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 shrink-0">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-slate-900 flex items-center gap-2">
+                  <Icon
+                    icon="solar:checklist-minimalistic-bold-duotone"
+                    width={22}
+                    className="text-[#F15A22]"
+                  />
+                  Benefits Scorecard KPI Manager (+/- &amp; Threshold RAG)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Site:{" "}
+                  <strong className="text-slate-800">
+                    {activeSite?.siteName ||
+                      "Privacy & Records Management (PRM)"}
+                  </strong>{" "}
+                  • Add (+), remove (-), edit KPIs, or mark individual KPIs as
+                  N/A / Not Quantified (Grey — excluded from Green %).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsKpiModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 p-1 rounded-full cursor-pointer"
+              >
+                <Icon icon="lucide:x" width={20} />
+              </button>
+            </div>
+
+            {/* Benefit Selector Pills (B1–B9) */}
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {kpiDraftScorecard.map((drv: any) => {
+                const isActive = drv.driverId === kpiActiveDriverId;
+                return (
+                  <button
+                    key={drv.driverId}
+                    type="button"
+                    onClick={() => setKpiActiveDriverId(drv.driverId)}
+                    className={`px-2.5 py-1 rounded-full text-xs font-bold border transition cursor-pointer ${
+                      isActive
+                        ? "bg-[#F15A22] text-white border-[#F15A22]"
+                        : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-orange-50"
+                    }`}
+                  >
+                    {drv.driverId} ({(drv.kpis || []).length})
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active Benefit KPIs List */}
+            {(() => {
+              const drvIdx = kpiDraftScorecard.findIndex(
+                (d: any) => d.driverId === kpiActiveDriverId,
+              );
+              const activeDrv = kpiDraftScorecard[drvIdx];
+              if (!activeDrv) return null;
+              const kpis = activeDrv.kpis || [];
+
+              const updateKpiField = (
+                kIdx: number,
+                field: string,
+                value: string,
+              ) => {
+                setKpiDraftScorecard((prev) =>
+                  prev.map((d, i) =>
+                    i !== drvIdx
+                      ? d
+                      : {
+                          ...d,
+                          kpis: (d.kpis || []).map((k: any, j: number) =>
+                            j === kIdx ? { ...k, [field]: value } : k,
+                          ),
+                        },
+                  ),
+                );
+              };
+
+              const addKpiRow = () => {
+                setKpiDraftScorecard((prev) =>
+                  prev.map((d, i) =>
+                    i !== drvIdx
+                      ? d
+                      : {
+                          ...d,
+                          kpis: [
+                            ...(d.kpis || []),
+                            {
+                              kpiId: `${d.driverId}-K${(d.kpis || []).length + 1}-${Date.now().toString().slice(-3)}`,
+                              name: "New KPI Measure",
+                              category: "Technical",
+                              actualValue: "",
+                              thresholdRule: "",
+                              ragStatus: "Green",
+                            },
+                          ],
+                        },
+                  ),
+                );
+              };
+
+              const removeKpiRow = (kIdx: number) => {
+                setKpiDraftScorecard((prev) =>
+                  prev.map((d, i) =>
+                    i !== drvIdx
+                      ? d
+                      : {
+                          ...d,
+                          kpis: (d.kpis || []).filter(
+                            (_: any, j: number) => j !== kIdx,
+                          ),
+                        },
+                  ),
+                );
+              };
+
+              return (
+                <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
+                  <div className="flex items-center justify-between bg-orange-50/70 border border-orange-200/80 rounded-[10px] px-3 py-2">
+                    <div className="text-xs font-extrabold text-slate-900">
+                      <span className="text-[#F15A22] mr-1.5">
+                        {activeDrv.driverId}
+                      </span>
+                      {activeDrv.name}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={addKpiRow}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] bg-[#F15A22] hover:bg-[#d94d1a] text-white text-[11px] font-bold transition cursor-pointer"
+                    >
+                      <Icon icon="lucide:plus" width={13} />
+                      <span>Add KPI</span>
+                    </button>
+                  </div>
+
+                  {kpis.length === 0 ? (
+                    <div className="text-center py-6 text-xs text-slate-500 border border-dashed border-slate-200 rounded-[10px]">
+                      No KPIs under {activeDrv.driverId}. Click{" "}
+                      <strong>+ Add KPI</strong> to add one.
+                    </div>
+                  ) : (
+                    kpis.map((k: any, kIdx: number) => (
+                      <div
+                        key={k.kpiId || kIdx}
+                        className="p-3 rounded-[10px] border border-slate-200 bg-slate-50/50 space-y-2"
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                          <div className="sm:col-span-5">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">
+                              KPI Name
+                            </label>
+                            <input
+                              type="text"
+                              value={k.name}
+                              onChange={(e) =>
+                                updateKpiField(kIdx, "name", e.target.value)
+                              }
+                              className="w-full mt-0.5 text-xs font-bold text-slate-900 bg-white border border-slate-200 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-[#F15A22]"
+                            />
+                          </div>
+                          <div className="sm:col-span-3">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">
+                              Type
+                            </label>
+                            <select
+                              value={k.category || "Technical"}
+                              onChange={(e) =>
+                                updateKpiField(kIdx, "category", e.target.value)
+                              }
+                              className="w-full mt-0.5 text-xs font-semibold text-slate-800 bg-white border border-slate-200 rounded px-2 py-1 focus:outline-none"
+                            >
+                              <option value="Technical">Technical</option>
+                              <option value="Survey">Survey</option>
+                              <option value="Adoption">Adoption</option>
+                              <option value="Financial">Financial</option>
+                            </select>
+                          </div>
+                          <div className="sm:col-span-3">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">
+                              RAG Status
+                            </label>
+                            <select
+                              value={k.ragStatus || "Not Quantified"}
+                              onChange={(e) =>
+                                updateKpiField(
+                                  kIdx,
+                                  "ragStatus",
+                                  e.target.value,
+                                )
+                              }
+                              className="w-full mt-0.5 text-xs font-bold text-slate-900 bg-white border border-slate-200 rounded px-2 py-1 focus:outline-none"
+                            >
+                              <option value="Green">Green (On Track)</option>
+                              <option value="Amber">Amber (Monitor)</option>
+                              <option value="Red">Red (Needs Attention)</option>
+                              <option value="Not Quantified">
+                                Grey — Not Quantified (Excluded)
+                              </option>
+                              <option value="N/A">
+                                Grey — N/A for this Site (Excluded)
+                              </option>
+                            </select>
+                          </div>
+                          <div className="sm:col-span-1 flex justify-end pt-3">
+                            <button
+                              type="button"
+                              onClick={() => removeKpiRow(kIdx)}
+                              title="Remove KPI (-)"
+                              className="p-1.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 cursor-pointer"
+                            >
+                              <Icon icon="lucide:minus" width={14} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">
+                              Actual Value / Evidence
+                            </label>
+                            <input
+                              type="text"
+                              value={k.actualValue}
+                              onChange={(e) =>
+                                updateKpiField(
+                                  kIdx,
+                                  "actualValue",
+                                  e.target.value,
+                                )
+                              }
+                              placeholder="e.g. -91.9% (541 -> 44 folders)"
+                              className="w-full mt-0.5 text-xs text-slate-800 bg-white border border-slate-200 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-[#F15A22]"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">
+                              Threshold Rule
+                            </label>
+                            <input
+                              type="text"
+                              value={k.thresholdRule}
+                              onChange={(e) =>
+                                updateKpiField(
+                                  kIdx,
+                                  "thresholdRule",
+                                  e.target.value,
+                                )
+                              }
+                              placeholder="e.g. Reduction >= 80%"
+                              className="w-full mt-0.5 text-xs text-slate-800 bg-white border border-slate-200 rounded px-2 py-1 focus:outline-none focus:ring-1 focus:ring-[#F15A22]"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                          <div className="sm:col-span-3">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">
+                              Baseline
+                            </label>
+                            <input
+                              type="text"
+                              value={k.baseline || ""}
+                              onChange={(e) =>
+                                updateKpiField(kIdx, "baseline", e.target.value)
+                              }
+                              placeholder="e.g. 541 or n/a"
+                              className="w-full mt-0.5 text-xs text-slate-800 bg-white border border-slate-200 rounded px-2 py-1 focus:outline-none"
+                            />
+                          </div>
+                          <div className="sm:col-span-3">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">
+                              Change / Variance
+                            </label>
+                            <input
+                              type="text"
+                              value={k.variance || ""}
+                              onChange={(e) =>
+                                updateKpiField(kIdx, "variance", e.target.value)
+                              }
+                              placeholder="e.g. -91.9%"
+                              className="w-full mt-0.5 text-xs text-slate-800 bg-white border border-slate-200 rounded px-2 py-1 focus:outline-none"
+                            />
+                          </div>
+                          <div className="sm:col-span-6">
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">
+                              Executive Description
+                            </label>
+                            <input
+                              type="text"
+                              value={k.description || ""}
+                              onChange={(e) =>
+                                updateKpiField(
+                                  kIdx,
+                                  "description",
+                                  e.target.value,
+                                )
+                              }
+                              placeholder="Plain-English explanation of why this KPI matters"
+                              className="w-full mt-0.5 text-xs text-slate-800 bg-white border border-slate-200 rounded px-2 py-1 focus:outline-none"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Site RAG Override Box */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-2 border-t border-slate-200 shrink-0 items-end">
+              <div className="sm:col-span-4">
+                <label className="text-[10px] font-bold text-slate-500 uppercase">
+                  Site Overall RAG (Benefits Owner Override)
+                </label>
+                <select
+                  value={kpiDraftOverrideRag}
+                  onChange={(e) => setKpiDraftOverrideRag(e.target.value)}
+                  className="w-full mt-0.5 text-xs font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 focus:outline-none"
+                >
+                  <option value="Auto">Auto (≥75% Green / 50–74% Amber)</option>
+                  <option value="Green">Manual Override: Green</option>
+                  <option value="Amber">Manual Override: Amber</option>
+                  <option value="Red">Manual Override: Red</option>
+                </select>
+              </div>
+              <div className="sm:col-span-8">
+                <label className="text-[10px] font-bold text-slate-500 uppercase">
+                  Override Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={kpiDraftOverrideReason}
+                  onChange={(e) => setKpiDraftOverrideReason(e.target.value)}
+                  placeholder="Optional rationale if Benefits Owner overrides automatic RAG"
+                  className="w-full mt-0.5 text-xs text-slate-800 bg-slate-50 border border-slate-200 rounded px-2.5 py-1.5 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsKpiModalOpen(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingKpis}
+                onClick={handleSaveSiteKpis}
+                className="px-5 py-2 text-xs font-bold text-white bg-[#F15A22] hover:bg-[#d94d1a] rounded-full shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Icon
+                  icon={savingKpis ? "eos-icons:loading" : "lucide:check"}
+                  width={14}
+                />
+                <span>{savingKpis ? "Saving..." : "Save KPI Scorecard"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          MODAL: + ADD PROJECT WAVE / DEPARTMENT SITE
+          ========================================================================= */}
+      {isAddProjectModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px] p-4"
+          onClick={() => setIsAddProjectModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-[16px] shadow-2xl border border-slate-200 w-full max-w-lg p-5 sm:p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                  <Icon
+                    icon="solar:add-folder-bold-duotone"
+                    width={20}
+                    className="text-[#F15A22]"
+                  />
+                  Add Project Wave or Department Site
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  New sites automatically inherit the standard B1–B9 KPI
+                  template (you can mark individual KPIs N/A per site).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddProjectModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 p-1 rounded-full cursor-pointer"
+              >
+                <Icon icon="lucide:x" width={18} />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-[10px] text-xs font-bold">
+              <button
+                type="button"
+                onClick={() =>
+                  setAddProjectForm((p) => ({ ...p, mode: "site" }))
+                }
+                className={`flex-1 py-1.5 rounded-[8px] transition cursor-pointer ${
+                  addProjectForm.mode === "site"
+                    ? "bg-white text-[#F15A22] shadow-xs"
+                    : "text-slate-600"
+                }`}
+              >
+                + Add Department Site
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setAddProjectForm((p) => ({ ...p, mode: "project" }))
+                }
+                className={`flex-1 py-1.5 rounded-[8px] transition cursor-pointer ${
+                  addProjectForm.mode === "project"
+                    ? "bg-white text-[#F15A22] shadow-xs"
+                    : "text-slate-600"
+                }`}
+              >
+                + Add New Project Wave
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              {addProjectForm.mode === "project" ? (
+                <div>
+                  <label className="font-bold text-slate-700">
+                    Project Wave Name *
+                  </label>
+                  <input
+                    type="text"
+                    value={addProjectForm.projectName}
+                    onChange={(e) =>
+                      setAddProjectForm((p) => ({
+                        ...p,
+                        projectName: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. Project 2 — Finance & Operations"
+                    className="w-full mt-1 border border-slate-200 rounded-[8px] px-3 py-2 focus:outline-none focus:ring-1 focus:ring-[#F15A22]"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="font-bold text-slate-700">
+                    Target Project Wave
+                  </label>
+                  <select
+                    value={addProjectForm.projectId}
+                    onChange={(e) =>
+                      setAddProjectForm((p) => ({
+                        ...p,
+                        projectId: e.target.value,
+                      }))
+                    }
+                    className="w-full mt-1 border border-slate-200 rounded-[8px] px-3 py-2 bg-white font-semibold focus:outline-none"
+                  >
+                    {(projectsList.length > 0
+                      ? projectsList
+                      : [
+                          {
+                            projectId: "P1",
+                            projectName: "Project 1 — Admin Group 1",
+                          },
+                        ]
+                    ).map((proj: any) => (
+                      <option key={proj.projectId} value={proj.projectId}>
+                        {proj.projectName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="font-bold text-slate-700">
+                  Department / Site Name{" "}
+                  {addProjectForm.mode === "site"
+                    ? "*"
+                    : "(Optional initial site)"}
+                </label>
+                <input
+                  type="text"
+                  value={addProjectForm.siteName}
+                  onChange={(e) =>
+                    setAddProjectForm((p) => ({
+                      ...p,
+                      siteName: e.target.value,
+                    }))
+                  }
+                  placeholder="e.g. Human Resources (HR)"
+                  className="w-full mt-1 border border-slate-200 rounded-[8px] px-3 py-2 focus:outline-none focus:ring-1 focus:ring-[#F15A22]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="font-bold text-slate-700">Short Code</label>
+                  <input
+                    type="text"
+                    value={addProjectForm.departmentCode}
+                    onChange={(e) =>
+                      setAddProjectForm((p) => ({
+                        ...p,
+                        departmentCode: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. HR"
+                    className="w-full mt-1 border border-slate-200 rounded-[8px] px-2.5 py-1.5 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700">
+                    Go-Live Date
+                  </label>
+                  <input
+                    type="text"
+                    value={addProjectForm.goLiveDate}
+                    onChange={(e) =>
+                      setAddProjectForm((p) => ({
+                        ...p,
+                        goLiveDate: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. Oct 2026"
+                    className="w-full mt-1 border border-slate-200 rounded-[8px] px-2.5 py-1.5 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold text-slate-700">
+                    Benefits Owner
+                  </label>
+                  <input
+                    type="text"
+                    value={addProjectForm.benefitsOwner}
+                    onChange={(e) =>
+                      setAddProjectForm((p) => ({
+                        ...p,
+                        benefitsOwner: e.target.value,
+                      }))
+                    }
+                    placeholder="Owner name"
+                    className="w-full mt-1 border border-slate-200 rounded-[8px] px-2.5 py-1.5 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIsAddProjectModalOpen(false)}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingProjectSite}
+                onClick={handleAddProjectOrSite}
+                className="px-5 py-2 text-xs font-bold text-white bg-[#F15A22] hover:bg-[#d94d1a] rounded-full shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Icon
+                  icon={savingProjectSite ? "eos-icons:loading" : "lucide:plus"}
+                  width={14}
+                />
+                <span>
+                  {savingProjectSite
+                    ? "Adding..."
+                    : addProjectForm.mode === "project"
+                      ? "Create Project"
+                      : "Add Site"}
                 </span>
               </button>
             </div>

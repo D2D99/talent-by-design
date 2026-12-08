@@ -36,7 +36,8 @@ import { Modal, Ripple, initTWE } from "tw-elements";
 import SpinnerLoader from "../../components/spinnerLoader";
 import { useNavigate } from "react-router-dom";
 
-const PromoVideoSrc = "https://sk1awaunoot3ayfj.private.blob.vercel-storage.com/POD360-Promo-4K.mp4?vercel-blob-delegation=eyJzdG9yZUlkIjoic3RvcmVfU0sxQVdhVW5vb3QzYXlGaiIsIm93bmVySWQiOiJ0ZWFtX2daM1NQQ1dtTzdsc0dxZzI4czdjY0NxdiIsInBhdGhuYW1lIjoiKiIsIm9wZXJhdGlvbnMiOlsiZ2V0IiwiaGVhZCJdLCJ2YWxpZFVudGlsIjoxNzk2NjcxMTc4MTcyLCJpYXQiOjE3OTY2Mjc5NzkyMDV9.7PPrpW0twmPCNaO14CRk1GgRFPF4IICYkmw6zSmZOag&vercel-blob-signature=e_-UeRWGPPALOpSQ_LuaHsBMZ1AvAY6ynYCyna34Vz4";
+const PromoVideoSrc =
+  "https://sk1awaunoot3ayfj.private.blob.vercel-storage.com/POD360-Promo-4K.mp4?vercel-blob-delegation=eyJzdG9yZUlkIjoic3RvcmVfU0sxQVdhVW5vb3QzYXlGaiIsIm93bmVySWQiOiJ0ZWFtX2daM1NQQ1dtTzdsc0dxZzI4czdjY0NxdiIsInBhdGhuYW1lIjoiKiIsIm9wZXJhdGlvbnMiOlsiZ2V0IiwiaGVhZCJdLCJ2YWxpZFVudGlsIjoxNzk2NjcxMTc4MTcyLCJpYXQiOjE3OTY2Mjc5NzkyMDV9.7PPrpW0twmPCNaO14CRk1GgRFPF4IICYkmw6zSmZOag&vercel-blob-signature=e_-UeRWGPPALOpSQ_LuaHsBMZ1AvAY6ynYCyna34Vz4";
 
 const DesktopScrollExpandPromoVideo = () => {
   const runwayRef = useRef<HTMLDivElement>(null);
@@ -308,10 +309,7 @@ const Home = () => {
       <Header />
 
       {/* Hero Section Start */}
-      <div
-        className="relative md:pt-20 pt-12 overflow-x-clip "
-        id="hero-bg"
-      >
+      <div className="relative md:pt-20 pt-12 overflow-x-clip " id="hero-bg">
         <div className="bg-svg !w-full absolute left-1/2 -translate-x-1/2 z-0 pointer-events-none pt-4">
           <svg
             width="2025"
@@ -601,7 +599,6 @@ const Home = () => {
               }}
             />
           </div> */}
-
         </div>
         <ScrollExpandPromoVideo />
       </div>
