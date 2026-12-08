@@ -128,18 +128,24 @@ const Sidebar = ({ onClose }: SidebarProps) => {
   //   initTWE({ Tooltip });
   // }, []);
 
+  const isSuperAdmin = user.role?.toLowerCase() === "superadmin";
+  const isAdmin = user.role?.toLowerCase() === "admin";
+
   return (
     <div className="flex flex-col justify-between h-full md:p-0 p-4">
       <div>
-        {user.role === "superAdmin" && (
+        {isSuperAdmin && (
           <img
             src={(user as any).orgLogo || DashboardLogo}
+            onError={(e) => {
+              e.currentTarget.src = DashboardLogo;
+            }}
             className="xl:max-w-28 max-w-24 mx-auto mb-12 logo"
             alt="Logo"
           />
         )}
 
-        {user.role !== "superAdmin" && (
+        {!isSuperAdmin && (
           <div className="flex items-center justify-center gap-2.5 xl:flex-row md:flex-col mb-12 flex-wrap">
             <img
               src={DashboardLogo}
@@ -188,7 +194,7 @@ const Sidebar = ({ onClose }: SidebarProps) => {
             </NavLink>
           </li>
 
-          {user.role === "superAdmin" && (
+          {isSuperAdmin && (
             <li className="mb-2">
               <NavLink
                 to="/dashboard/org-assessments"
@@ -320,7 +326,7 @@ const Sidebar = ({ onClose }: SidebarProps) => {
               />
             </NavLink>
           </li>
-          {user.role === "superAdmin" && (
+          {isSuperAdmin && (
             <li className="mb-2">
               <NavLink
                 to="/dashboard/questions"
@@ -343,7 +349,7 @@ const Sidebar = ({ onClose }: SidebarProps) => {
           )}
 
           {/* Invite - Only for Super Admin and Admin */}
-          {(user.role === "superAdmin" || user.role === "admin") && (
+          {(isSuperAdmin || isAdmin) && (
             <li className="mb-2">
               <NavLink
                 to="/dashboard/invite"

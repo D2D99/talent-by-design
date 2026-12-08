@@ -276,6 +276,9 @@ const UserProfile = () => {
             <div className="relative">
               <img
                 src={previewUrl || UserProfilePic}
+                onError={(e) => {
+                  e.currentTarget.src = UserProfilePic;
+                }}
                 alt="Profile Picture"
                 className="rounded-full w-20 h-20 object-cover border-2 border-[#448CD2]/20"
               />
