@@ -37,7 +37,7 @@ import SpinnerLoader from "../../components/spinnerLoader";
 import { useNavigate } from "react-router-dom";
 
 const PromoVideoSrc =
-  "https://sk1awaunoot3ayfj.private.blob.vercel-storage.com/POD360-Promo-4K.mp4?vercel-blob-delegation=eyJzdG9yZUlkIjoic3RvcmVfU0sxQVdhVW5vb3QzYXlGaiIsIm93bmVySWQiOiJ0ZWFtX2daM1NQQ1dtTzdsc0dxZzI4czdjY0NxdiIsInBhdGhuYW1lIjoiKiIsIm9wZXJhdGlvbnMiOlsiZ2V0IiwiaGVhZCJdLCJ2YWxpZFVudGlsIjoxNzk2NjcxMTc4MTcyLCJpYXQiOjE3OTY2Mjc5NzkyMDV9.7PPrpW0twmPCNaO14CRk1GgRFPF4IICYkmw6zSmZOag&vercel-blob-signature=e_-UeRWGPPALOpSQ_LuaHsBMZ1AvAY6ynYCyna34Vz4";
+  "https://by2dpyme9wnjxxrv.public.blob.vercel-storage.com/POD360-Promo-4K%20%281%29.mp4";
 
 const DesktopScrollExpandPromoVideo = () => {
   const runwayRef = useRef<HTMLDivElement>(null);
