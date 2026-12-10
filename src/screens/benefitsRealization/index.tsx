@@ -171,13 +171,6 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                 variance: "8%",
               },
             ],
-      scorecardScores: (doc?.scorecard || []).reduce(
-        (acc: Record<string, number>, d: any) => {
-          acc[d.driverId] = Number(d.score) || 0;
-          return acc;
-        },
-        {},
-      ),
     };
   };
 
@@ -194,11 +187,9 @@ export const BenefitsRealizationDashboard: React.FC = () => {
     if (!programSlideDraft) return;
     try {
       setSavingProgramSlide(true);
-      const { scorecardScores, ...rollupFields } = programSlideDraft;
       const res = await api.put("/benefits/program-rollup", {
         orgName: selectedOrg,
-        programRollup: rollupFields,
-        scorecardScores,
+        programRollup: programSlideDraft,
       });
       if (res.data?.success && res.data?.data) {
         setData(res.data.data);
@@ -544,8 +535,12 @@ export const BenefitsRealizationDashboard: React.FC = () => {
   const handleExportProgramPptx = async () => {
     try {
       setExportingProgPptx(true);
+      const siteQuery =
+        activeProject?.projectId && activeSite?.siteId
+          ? `&projectId=${encodeURIComponent(activeProject.projectId)}&siteId=${encodeURIComponent(activeSite.siteId)}`
+          : "";
       const res = await api.get(
-        `/benefits/export-pptx?orgName=${encodeURIComponent(selectedOrg)}&type=program`,
+        `/benefits/export-pptx?orgName=${encodeURIComponent(selectedOrg)}&type=program${siteQuery}`,
         { responseType: "blob" },
       );
       const blob = new Blob([res.data], {
@@ -906,7 +901,6 @@ export const BenefitsRealizationDashboard: React.FC = () => {
               <option value="Langara College">
                 Langara College (Vancouver, BC)
               </option>
-              <option value="WTEC">WTEC (Langara College)</option>
             </select>
           ) : (
             <span className="bg-orange-50 border border-orange-200 text-[#F15A22] rounded px-2.5 py-1 text-xs font-extrabold">
@@ -1534,7 +1528,8 @@ export const BenefitsRealizationDashboard: React.FC = () => {
               {/* Dashboard Titles */}
               <div>
                 <h1 className="text-lg sm:text-xl md:text-2xl font-black text-[#000000] tracking-tight leading-snug">
-                  Privacy and Records Management Benefits Dashboard
+                  {activeSite?.siteName || "Privacy and Records Management"}{" "}
+                  Benefits Dashboard
                 </h1>
                 <p className="text-xs sm:text-sm font-semibold text-slate-500 mt-0.5">
                   Langara Collaboration Platform (LCP)
@@ -1555,21 +1550,23 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                   Project:
                 </span>
                 <span className="font-extrabold text-[#F15A22]">
-                  Admin Group 1
+                  {activeProject?.projectName || "Admin Group 1"}
                 </span>
               </div>
               <div className="sm:px-3">
                 <span className="text-[10.5px] sm:text-[11px] font-bold text-slate-500 mr-1">
                   Business Unit:
                 </span>
-                <span className="font-extrabold text-[#F15A22]">PRM</span>
+                <span className="font-extrabold text-[#F15A22]">
+                  {activeSite?.departmentCode || activeSite?.siteName || "PRM"}
+                </span>
               </div>
               <div className="sm:px-3">
                 <span className="text-[10.5px] sm:text-[11px] font-bold text-slate-500 mr-1">
                   Go-Live:
                 </span>
                 <span className="font-extrabold text-[#F15A22]">
-                  June 2, 2026
+                  {activeSite?.goLiveDate || data?.goLiveDate || "June 2, 2026"}
                 </span>
               </div>
             </div>
@@ -2749,15 +2746,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
           ========================================================================= */}
       {activeView === "BENEFITS_MAP" &&
         (() => {
-          const liveDraftScores =
-            isEditingProgramSlide && programSlideDraft?.scorecardScores
-              ? programSlideDraft.scorecardScores
-              : null;
-          const scorecardDrivers = (data?.scorecard || []).map((d: any) =>
-            liveDraftScores && liveDraftScores[d.driverId] !== undefined
-              ? { ...d, score: Number(liveDraftScores[d.driverId]) || 0 }
-              : d,
-          );
+          const scorecardDrivers = activeScorecard || [];
           const computePriorityGroup = (
             prioName: string,
             defaultIds: string[],
@@ -5009,7 +4998,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                   Benefits Map — Strategic Priority Relationships (B1 – B9)
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {(data?.scorecard || []).map((drv: any) => (
+                  {(activeScorecard || []).map((drv: any) => (
                     <div
                       key={drv.driverId}
                       className="p-2 bg-white rounded border border-slate-200 space-y-1"
@@ -5527,15 +5516,54 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                   />
                   Benefits Scorecard KPI Manager (+/- &amp; Threshold RAG)
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Site:{" "}
-                  <strong className="text-slate-800">
-                    {activeSite?.siteName ||
-                      "Privacy & Records Management (PRM)"}
-                  </strong>{" "}
-                  • Add (+), remove (-), edit KPIs, or mark individual KPIs as
-                  N/A / Not Quantified (Grey — excluded from Green %).
-                </p>
+                <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                  <span className="text-xs font-bold text-slate-500">
+                    Editing Site:
+                  </span>
+                  <select
+                    value={`${activeProject?.projectId || "P1"}::${activeSite?.siteId || "P1-S1"}`}
+                    onChange={(e) => {
+                      const [pId, sId] = e.target.value.split("::");
+                      const nextP = projectsList.find(
+                        (p: any) => p.projectId === pId,
+                      );
+                      const nextS = nextP?.sites?.find(
+                        (s: any) => s.siteId === sId,
+                      );
+                      if (nextP && nextS) {
+                        setSelectedProjectId(pId);
+                        setSelectedSiteId(sId);
+                        const nextSc = JSON.parse(
+                          JSON.stringify(
+                            nextS.scorecard || data?.scorecard || [],
+                          ),
+                        );
+                        setKpiDraftScorecard(nextSc);
+                        setKpiDraftOverrideRag(nextS.overrideRag || "Auto");
+                        setKpiDraftOverrideReason(nextS.overrideReason || "");
+                        if (nextSc[0]?.driverId) {
+                          setKpiActiveDriverId(nextSc[0].driverId);
+                        }
+                      }
+                    }}
+                    className="text-xs font-bold text-slate-900 bg-orange-50/70 border border-orange-200 rounded-[8px] px-2.5 py-1 focus:outline-none focus:border-[#F15A22] cursor-pointer"
+                  >
+                    {projectsList.map((proj: any) =>
+                      (proj.sites || []).map((site: any) => (
+                        <option
+                          key={`${proj.projectId}::${site.siteId}`}
+                          value={`${proj.projectId}::${site.siteId}`}
+                        >
+                          {proj.projectName} → {site.siteName}
+                        </option>
+                      )),
+                    )}
+                  </select>
+                  <span className="text-[11px] text-slate-500">
+                    Add (+), remove (-), or edit Benefits &amp; KPIs (N/A &amp;
+                    Not Quantified are excluded from Green %).
+                  </span>
+                </div>
               </div>
               <button
                 type="button"
@@ -5546,7 +5574,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
               </button>
             </div>
 
-            {/* Benefit Selector Pills (B1–B9) */}
+            {/* Benefit Selector Pills (B1–B9+) + Add Benefit */}
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
               {kpiDraftScorecard.map((drv: any) => {
                 const isActive = drv.driverId === kpiActiveDriverId;
@@ -5565,6 +5593,47 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => {
+                  const maxNum = kpiDraftScorecard.reduce(
+                    (max: number, d: any) => {
+                      const m = String(d.driverId || "").match(/^B(\d+)$/i);
+                      return m ? Math.max(max, Number(m[1])) : max;
+                    },
+                    9,
+                  );
+                  const newId = `B${maxNum + 1}`;
+                  const newBenefit = {
+                    driverId: newId,
+                    name: "New Benefit Driver",
+                    strategicPriority: "Human Capacity",
+                    status: "Progressing",
+                    score: 0,
+                    target: 5.0,
+                    evidence: "",
+                    kpis: [
+                      {
+                        kpiId: `${newId}-K1`,
+                        name: "New KPI Measure",
+                        category: "Technical",
+                        source: "Technical M365 Audit",
+                        baseline: "n/a",
+                        actualValue: "",
+                        variance: "n/a",
+                        thresholdRule: "",
+                        ragStatus: "Not Quantified",
+                      },
+                    ],
+                  };
+                  setKpiDraftScorecard((prev) => [...prev, newBenefit]);
+                  setKpiActiveDriverId(newId);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border border-dashed border-[#F15A22] text-[#F15A22] hover:bg-orange-50 transition cursor-pointer"
+              >
+                <Icon icon="lucide:plus" width={12} />
+                <span>Add Benefit</span>
+              </button>
             </div>
 
             {/* Active Benefit KPIs List */}
@@ -5635,21 +5704,77 @@ export const BenefitsRealizationDashboard: React.FC = () => {
 
               return (
                 <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
-                  <div className="flex items-center justify-between bg-orange-50/70 border border-orange-200/80 rounded-[10px] px-3 py-2">
-                    <div className="text-xs font-extrabold text-slate-900">
-                      <span className="text-[#F15A22] mr-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-orange-50/70 border border-orange-200/80 rounded-[10px] px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+                      <span className="text-xs font-black text-[#F15A22] shrink-0">
                         {activeDrv.driverId}
                       </span>
-                      {activeDrv.name}
+                      <input
+                        type="text"
+                        value={activeDrv.name || ""}
+                        onChange={(e) =>
+                          setKpiDraftScorecard((prev) =>
+                            prev.map((d, i) =>
+                              i === drvIdx ? { ...d, name: e.target.value } : d,
+                            ),
+                          )
+                        }
+                        placeholder="Benefit name"
+                        className="flex-1 min-w-[180px] text-xs font-extrabold text-slate-900 bg-white border border-orange-200/90 rounded-[6px] px-2 py-1 focus:outline-none focus:border-[#F15A22]"
+                      />
+                      <select
+                        value={activeDrv.strategicPriority || "Human Capacity"}
+                        onChange={(e) =>
+                          setKpiDraftScorecard((prev) =>
+                            prev.map((d, i) =>
+                              i === drvIdx
+                                ? { ...d, strategicPriority: e.target.value }
+                                : d,
+                            ),
+                          )
+                        }
+                        className="text-[11px] font-bold text-slate-700 bg-white border border-orange-200/90 rounded-[6px] px-2 py-1 focus:outline-none focus:border-[#F15A22] cursor-pointer"
+                      >
+                        <option value="Human Capacity">Human Capacity</option>
+                        <option value="Technology Utilization">
+                          Technology Utilization
+                        </option>
+                        <option value="Campus Development">
+                          Campus Development
+                        </option>
+                      </select>
                     </div>
-                    <button
-                      type="button"
-                      onClick={addKpiRow}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] bg-[#F15A22] hover:bg-[#d94d1a] text-white text-[11px] font-bold transition cursor-pointer"
-                    >
-                      <Icon icon="lucide:plus" width={13} />
-                      <span>Add KPI</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      {kpiDraftScorecard.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextList = kpiDraftScorecard.filter(
+                              (_: any, i: number) => i !== drvIdx,
+                            );
+                            setKpiDraftScorecard(nextList);
+                            setKpiActiveDriverId(
+                              nextList[Math.max(0, drvIdx - 1)]?.driverId ||
+                                nextList[0]?.driverId ||
+                                "",
+                            );
+                          }}
+                          title="Remove this Benefit from this site"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold transition cursor-pointer"
+                        >
+                          <Icon icon="lucide:minus" width={13} />
+                          <span>Remove Benefit</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={addKpiRow}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] bg-[#F15A22] hover:bg-[#d94d1a] text-white text-[11px] font-bold transition cursor-pointer"
+                      >
+                        <Icon icon="lucide:plus" width={13} />
+                        <span>Add KPI</span>
+                      </button>
+                    </div>
                   </div>
 
                   {kpis.length === 0 ? (
