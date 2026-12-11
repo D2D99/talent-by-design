@@ -699,6 +699,29 @@ export const BenefitsRealizationDashboard: React.FC = () => {
   };
 
   const handleSaveCheckpointsTracker = async () => {
+    // Enforce chronological order: Checkpoint 1 <= Checkpoint 2 <= ... <= Checkpoint 5
+    const sortedCps = [...checkpointsEditState].sort(
+      (a: any, b: any) => Number(a.checkpointNumber) - Number(b.checkpointNumber),
+    );
+    let prevDate: Date | null = null;
+    let prevLabel = "";
+    for (const cp of sortedCps) {
+      if (cp.dueDate) {
+        const raw = String(cp.dueDate).split("T")[0];
+        const d = new Date(`${raw}T12:00:00`);
+        if (!Number.isNaN(d.getTime())) {
+          if (prevDate && d.getTime() < prevDate.getTime()) {
+            toast.error(
+              `Checkpoint ${cp.checkpointNumber} (${cp.name}) date cannot be earlier than ${prevLabel}. Dates must follow CP1 → CP2 → CP3 → CP4 → CP5.`,
+            );
+            return;
+          }
+          prevDate = d;
+          prevLabel = `Checkpoint ${cp.checkpointNumber}`;
+        }
+      }
+    }
+
     try {
       setSavingCheckpoints(true);
       const res = await api.put("/benefits/checkpoints-tracker", {
@@ -706,6 +729,7 @@ export const BenefitsRealizationDashboard: React.FC = () => {
         checkpoints: checkpointsEditState,
       });
       if (res.data?.success) {
+        if (res.data?.data) setData(res.data.data);
         toast.success("Checkpoint calendar, owners & 2-day alerts saved!");
         setIsCheckpointModalOpen(false);
         await fetchBenefits();
@@ -1648,88 +1672,110 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* 4 Pillars List */}
-                  <div className="flex flex-col gap-1.5 sm:gap-2 2xl:gap-2.5 flex-1 min-w-0 text-xs">
-                    {/* Delivery */}
-                    <div className="flex items-center justify-between gap-1.5 min-w-0">
-                      <div className="flex items-center gap-1 font-bold text-white text-[10px] sm:text-[10.5px] 2xl:text-xs truncate min-w-0">
-                        <Icon
-                          icon="solar:laptop-outline"
-                          width={13}
-                          className="text-white/90 shrink-0"
-                        />
-                        <span className="truncate">Delivery</span>
+                  {/* 4 Pillars List (Dynamic from active site KPIs) */}
+                  {(() => {
+                    const isUnquant = activeSiteRag.quantifiedTotal === 0;
+                    const getDriverRag = (id: string) => {
+                      const d = activeScorecard.find(
+                        (x: any) => x.driverId === id,
+                      );
+                      return computeKpiRagStats(d?.kpis || [], "Auto");
+                    };
+                    const b8Rag = getDriverRag("B8");
+                    const b2Rag = getDriverRag("B2");
+                    const toPill = (
+                      rag: string,
+                      greenLbl = "On Track",
+                      amberLbl = "Monitor",
+                    ) => {
+                      if (isUnquant || rag === "Not Quantified")
+                        return {
+                          label: "Pending",
+                          bg: "bg-white/20 text-white",
+                          icon: "solar:clock-circle-linear",
+                          iconCls: "text-white/90",
+                        };
+                      if (rag === "Green")
+                        return {
+                          label: greenLbl,
+                          bg: "bg-white text-[#1B5E20]",
+                          icon: "solar:check-circle-bold",
+                          iconCls: "text-[#2E7D32]",
+                        };
+                      if (rag === "Red")
+                        return {
+                          label: "Needs Focus",
+                          bg: "bg-rose-100 text-rose-800",
+                          icon: "solar:danger-circle-bold",
+                          iconCls: "text-rose-600",
+                        };
+                      return {
+                        label: amberLbl,
+                        bg: "bg-[#FFF9C4] text-[#F15A22]",
+                        icon: "solar:danger-circle-bold",
+                        iconCls: "text-[#F29705]",
+                      };
+                    };
+                    const pillars = [
+                      {
+                        label: "Delivery",
+                        icon: "solar:laptop-outline",
+                        pill: toPill(
+                          isUnquant ? "Not Quantified" : activeSiteRag.effectiveRag,
+                          "On Track",
+                          "Progressing",
+                        ),
+                      },
+                      {
+                        label: "Adoption",
+                        icon: "solar:users-group-rounded-linear",
+                        pill: toPill(b8Rag.effectiveRag, "On Track", "Monitor"),
+                      },
+                      {
+                        label: "Benefits",
+                        icon: "solar:chart-2-linear",
+                        pill: toPill(
+                          activeSiteRag.effectiveRag,
+                          "On Track",
+                          "Progressing",
+                        ),
+                      },
+                      {
+                        label: "Risk & Compliance",
+                        icon: "solar:shield-check-linear",
+                        pill: toPill(b2Rag.effectiveRag, "On Track", "Monitor"),
+                      },
+                    ];
+                    return (
+                      <div className="flex flex-col gap-1.5 sm:gap-2 2xl:gap-2.5 flex-1 min-w-0 text-xs">
+                        {pillars.map((p) => (
+                          <div
+                            key={p.label}
+                            className="flex items-center justify-between gap-1.5 min-w-0"
+                          >
+                            <div className="flex items-center gap-1 font-bold text-white text-[10px] sm:text-[10.5px] 2xl:text-xs truncate min-w-0">
+                              <Icon
+                                icon={p.icon}
+                                width={13}
+                                className="text-white/90 shrink-0"
+                              />
+                              <span className="truncate">{p.label}</span>
+                            </div>
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[8.5px] sm:text-[9px] 2xl:text-[10px] font-bold shadow-2xs shrink-0 whitespace-nowrap ${p.pill.bg}`}
+                            >
+                              <Icon
+                                icon={p.pill.icon}
+                                width={9.5}
+                                className={p.pill.iconCls}
+                              />
+                              {p.pill.label}
+                            </span>
+                          </div>
+                        ))}
                       </div>
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[8.5px] sm:text-[9px] 2xl:text-[10px] font-bold bg-white text-[#1B5E20] shadow-2xs shrink-0 whitespace-nowrap">
-                        <Icon
-                          icon="solar:check-circle-bold"
-                          width={9.5}
-                          className="text-[#2E7D32]"
-                        />
-                        On Track
-                      </span>
-                    </div>
-
-                    {/* Adoption */}
-                    <div className="flex items-center justify-between gap-1.5 min-w-0">
-                      <div className="flex items-center gap-1 font-bold text-white text-[10px] sm:text-[10.5px] 2xl:text-xs truncate min-w-0">
-                        <Icon
-                          icon="solar:users-group-rounded-linear"
-                          width={13}
-                          className="text-white/90 shrink-0"
-                        />
-                        <span className="truncate">Adoption</span>
-                      </div>
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[8.5px] sm:text-[9px] 2xl:text-[10px] font-bold bg-white text-[#1B5E20] shadow-2xs shrink-0 whitespace-nowrap">
-                        <Icon
-                          icon="solar:check-circle-bold"
-                          width={9.5}
-                          className="text-[#2E7D32]"
-                        />
-                        On Track
-                      </span>
-                    </div>
-
-                    {/* Benefits */}
-                    <div className="flex items-center justify-between gap-1.5 min-w-0">
-                      <div className="flex items-center gap-1 font-bold text-white text-[10px] sm:text-[10.5px] 2xl:text-xs truncate min-w-0">
-                        <Icon
-                          icon="solar:chart-2-linear"
-                          width={13}
-                          className="text-white/90 shrink-0"
-                        />
-                        <span className="truncate">Benefits</span>
-                      </div>
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[8.5px] sm:text-[9px] 2xl:text-[10px] font-bold bg-[#FFF9C4] text-[#F15A22] shadow-2xs shrink-0 whitespace-nowrap">
-                        <Icon
-                          icon="solar:danger-circle-bold"
-                          width={9.5}
-                          className="text-[#F29705]"
-                        />
-                        Progressing
-                      </span>
-                    </div>
-
-                    {/* Risk & Compliance */}
-                    <div className="flex items-center justify-between gap-1.5 min-w-0">
-                      <div className="flex items-center gap-1 font-bold text-white text-[10px] sm:text-[10.5px] 2xl:text-xs truncate min-w-0">
-                        <Icon
-                          icon="solar:shield-check-linear"
-                          width={13}
-                          className="text-white/90 shrink-0"
-                        />
-                        <span className="truncate">Risk &amp; Compliance</span>
-                      </div>
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[8.5px] sm:text-[9px] 2xl:text-[10px] font-bold bg-[#FFF9C4] text-[#F15A22] shadow-2xs shrink-0 whitespace-nowrap">
-                        <Icon
-                          icon="solar:danger-circle-bold"
-                          width={9.5}
-                          className="text-[#F29705]"
-                        />
-                        Monitor
-                      </span>
-                    </div>
-                  </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
@@ -1998,6 +2044,21 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                 >
                   Baseline (Not Quantified)
                 </div>
+                {(() => {
+                  const cp1 = (data?.checkpoints || []).find(
+                    (c: any) => Number(c.checkpointNumber) === 1,
+                  );
+                  const dt = cp1?.dueDate
+                    ? new Date(`${String(cp1.dueDate).split("T")[0]}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                    : cp1?.targetDate || "";
+                  return dt ? (
+                    <div
+                      className={`text-[10px] font-bold mt-0.5 ${data?.activeCheckpointNumber === 1 ? "text-white/85" : "text-slate-500"}`}
+                    >
+                      {dt}
+                    </div>
+                  ) : null;
+                })()}
               </button>
 
               {/* Checkpoint 2 (ACTIVE HERO GATE) */}
@@ -2043,6 +2104,21 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                   {activeSiteRag.green}G • {activeSiteRag.amber}A •{" "}
                   {activeSiteRag.red}R
                 </div>
+                {(() => {
+                  const cp2 = (data?.checkpoints || []).find(
+                    (c: any) => Number(c.checkpointNumber) === 2,
+                  );
+                  const dt = cp2?.dueDate
+                    ? new Date(`${String(cp2.dueDate).split("T")[0]}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                    : cp2?.targetDate || "";
+                  return dt ? (
+                    <div
+                      className={`text-[9.5px] font-semibold mt-0.5 ${(data?.activeCheckpointNumber || 2) === 2 ? "text-white/80" : "text-slate-400"}`}
+                    >
+                      {dt}
+                    </div>
+                  ) : null;
+                })()}
               </button>
 
               {/* Checkpoint 3 */}
@@ -2080,7 +2156,15 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                 <div
                   className={`text-xs font-bold mt-1 ${data?.activeCheckpointNumber === 3 ? "text-white" : "text-slate-600"}`}
                 >
-                  TBC • KPI RAG (Nov 2026)
+                  {(() => {
+                    const cp3 = (data?.checkpoints || []).find(
+                      (c: any) => Number(c.checkpointNumber) === 3,
+                    );
+                    const dt = cp3?.dueDate
+                      ? new Date(`${String(cp3.dueDate).split("T")[0]}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                      : cp3?.targetDate || "Nov 2026";
+                    return `TBC • KPI RAG (${dt})`;
+                  })()}
                 </div>
               </button>
 
@@ -2119,7 +2203,15 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                 <div
                   className={`text-xs font-bold mt-1 ${data?.activeCheckpointNumber === 4 ? "text-white" : "text-slate-600"}`}
                 >
-                  TBC • KPI RAG (~ TBD)
+                  {(() => {
+                    const cp4 = (data?.checkpoints || []).find(
+                      (c: any) => Number(c.checkpointNumber) === 4,
+                    );
+                    const dt = cp4?.dueDate
+                      ? new Date(`${String(cp4.dueDate).split("T")[0]}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                      : cp4?.targetDate || "~ TBD";
+                    return `TBC • KPI RAG (${dt})`;
+                  })()}
                 </div>
               </button>
 
@@ -2158,7 +2250,15 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                 <div
                   className={`text-xs font-bold mt-1 ${data?.activeCheckpointNumber === 5 ? "text-white" : "text-slate-600"}`}
                 >
-                  TBC • KPI RAG (~ TBD)
+                  {(() => {
+                    const cp5 = (data?.checkpoints || []).find(
+                      (c: any) => Number(c.checkpointNumber) === 5,
+                    );
+                    const dt = cp5?.dueDate
+                      ? new Date(`${String(cp5.dueDate).split("T")[0]}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                      : cp5?.targetDate || "~ TBD";
+                    return `TBC • KPI RAG (${dt})`;
+                  })()}
                 </div>
               </button>
             </div>
@@ -5206,6 +5306,19 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                       </label>
                       <input
                         type="date"
+                        min={(() => {
+                          const prevDates = checkpointsEditState
+                            .slice(0, idx)
+                            .map((p: any) =>
+                              p.dueDate
+                                ? new Date(p.dueDate).toISOString().split("T")[0]
+                                : "",
+                            )
+                            .filter(Boolean);
+                          return prevDates.length > 0
+                            ? prevDates[prevDates.length - 1]
+                            : undefined;
+                        })()}
                         value={
                           cp.dueDate
                             ? new Date(cp.dueDate).toISOString().split("T")[0]
@@ -5215,10 +5328,10 @@ export const BenefitsRealizationDashboard: React.FC = () => {
                           const updated = [...checkpointsEditState];
                           updated[idx].dueDate = e.target.value || null;
                           if (e.target.value) {
-                            const d = new Date(e.target.value);
+                            const d = new Date(`${e.target.value}T12:00:00`);
                             updated[idx].targetDate = d.toLocaleDateString(
                               "en-US",
-                              { month: "short", year: "numeric" },
+                              { month: "short", day: "numeric", year: "numeric" },
                             );
                             updated[idx].alertSent = false;
                           }
